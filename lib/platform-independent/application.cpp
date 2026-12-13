@@ -80,6 +80,21 @@ static bool sm_transitioned_from_state(application_t *app, uint8_t sm_index, sta
     return current_state != from && previous_state == from;
 }
 
+static bool sm_started(application_t *app, uint8_t sm_index)
+{
+    return sm_transitioned_into_state(app, sm_index, RUNNING);
+}
+
+static bool any_timer_has_state(application_t *app, state_t state)
+{
+    for (int i = 0; i < MAX_TIMERS; i++)
+    {
+        if (app->state_machines[i].state == state)
+            return true;
+    }
+    return false;
+}
+
 void service_application(application_t *app)
 {
     for (uint8_t i = 0; i < MAX_TIMERS; i++)
@@ -120,6 +135,10 @@ void service_application(application_t *app)
         else if (sm_transitioned_from_state(app, i, RINGING))
         {
             app->buzzer.stop();
+        }
+        else if (sm_started(app, i) && !any_timer_has_state(app, RINGING))
+        {
+            app->buzzer.start_melody(get_other_sound(timer_started), 0);
         }
     }
 
@@ -170,16 +189,6 @@ static void try_to_open_new_timer(application_t *app)
             return;
         }
     }
-}
-
-static bool any_timer_has_state(application_t *app, state_t state)
-{
-    for (int i = 0; i < MAX_TIMERS; i++)
-    {
-        if (app->state_machines[i].state == state)
-            return true;
-    }
-    return false;
 }
 
 void init_settings_menu(settings_menu_t *settings_menu)

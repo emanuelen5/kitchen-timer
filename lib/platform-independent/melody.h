@@ -14,6 +14,16 @@ enum MelodyType
     melody_count,
 };
 
+// Short sounds that confirm an action. Kept apart from MelodyType so that
+// they won't show up in the list of selectable melodies.
+enum OtherSound
+{
+    timer_started,
+    timer_stopped,
+    timer_canceled,
+    sound_count,
+};
+
 enum Tone
 {
     NotePause = 0,
@@ -93,6 +103,7 @@ constexpr struct Note end_of_melody = {NotePause, 0};
 
 const Note read_note(const Note *melody, uint8_t index);
 const Note* get_melody(MelodyType melody);
+const Note* get_other_sound(OtherSound cue);
 bool is_end_of_melody(const Note* note);
 
 #endif // LIB_MELODY_H

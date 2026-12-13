@@ -141,13 +141,42 @@ PROGMEM const Note super_mario_melody[] = {
     end_of_melody,
 };
 
+PROGMEM const Note started_cue[] = {
+    {NoteC8, 1},
+    {NoteC7, 1},
+    end_of_melody,
+};
+
+PROGMEM const Note stopped_cue[] = {
+    {NoteC7, 1},
+    {NoteC8, 1},
+    end_of_melody,
+};
+
+PROGMEM const Note canceled_cue[] = {
+    {NoteC8, 1},
+    {NotePause, 1},
+    {NoteC8, 1},
+    end_of_melody,
+};
+
+// Must match the order of the MelodyType enum
 const Note *melodies[] = {
+    // Melodies first
     beep_melody,
     ten_beeps_melody,
     volume_setting_melody,
     saw_melody,
     fur_elise_melody,
     super_mario_melody,
+};
+
+// Must match the order of SoundCue enum
+const Note *sounds[] = {
+    // Sound cues start here
+    stopped_cue,
+    started_cue,
+    canceled_cue,
 };
 
 const Note read_note(const Note *melody, uint8_t index)
@@ -166,6 +195,15 @@ const Note *get_melody(MelodyType melody)
         return melodies[0]; // default to beep melody if invalid melody type
     }
     return melodies[melody];
+}
+
+const Note *get_other_sound(OtherSound sound)
+{
+    if (sound >= sound_count)
+    {
+        return sounds[0];
+    }
+    return sounds[sound];
 }
 
 bool is_end_of_melody(const Note *note)

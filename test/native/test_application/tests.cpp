@@ -2,6 +2,7 @@
 
 #include "application.h"
 #include "settings.h"
+#include "melody.h"
 
 // Test doubles
 uint16_t current_millis = 0;
@@ -15,7 +16,13 @@ void max72xx_display_on(void) { display_is_on = true; }
 void max72xx_display_off(void) { display_is_on = false; }
 void max72xx_set_intensity(uint8_t) {}
 void enter_deep_sleep(void) {}
-void toneAC(unsigned long, uint8_t) {}
+unsigned long last_tone_frequency = 0;
+uint16_t tone_count = 0;
+void toneAC(unsigned long frequency, uint8_t)
+{
+    last_tone_frequency = frequency;
+    tone_count++;
+}
 void noToneAC() {}
 void save_byte_setting(uint8_t, eeprom_address) {}
 void load_byte_setting(uint8_t *setting, eeprom_address) { *setting = 0; }
@@ -33,6 +40,8 @@ void setUp(void)
     display_is_on = true;
     battery_voltage = charged_battery_centivolts;
     init_application(&app);
+    last_tone_frequency = 0;
+    tone_count = 0;
 }
 
 void tearDown(void)
@@ -165,6 +174,58 @@ void test_interaction_dismisses_the_low_battery_warning_and_is_handled(void)
     TEST_ASSERT_EQUAL(1, active_sm()->get_target_time());
 }
 
+void test_starting_a_timer_plays_a_cue(void)
+{
+    active_sm()->timer.original_time = 10;
+    application_handle_event(&app, SINGLE_PRESS);
+    service_application(&app);
+    TEST_ASSERT_EQUAL(1, tone_count);
+}
+
+void test_starting_a_stopwatch_plays_a_cue(void)
+{
+    application_handle_event(&app, SINGLE_PRESS);
+    service_application(&app);
+    TEST_ASSERT_EQUAL(1, tone_count);
+}
+
+void test_resuming_a_paused_timer_plays_a_cue(void)
+{
+    active_sm()->timer.original_time = 10;
+    application_handle_event(&app, SINGLE_PRESS);
+    service_application(&app);
+    application_handle_event(&app, SINGLE_PRESS);
+    service_application(&app);
+    TEST_ASSERT_EQUAL(PAUSED, active_sm()->get_state());
+
+    tone_count = 0;
+    application_handle_event(&app, SINGLE_PRESS);
+    service_application(&app);
+    TEST_ASSERT_EQUAL(RUNNING, active_sm()->get_state());
+    TEST_ASSERT_EQUAL(1, tone_count);
+}
+
+void test_starting_a_timer_while_another_rings_doesnt_silence_it(void)
+{
+    app.state_machines[0].timer.original_time = 1;
+    app.state_machines[1].timer.original_time = 10;
+    application_handle_event(&app, SINGLE_PRESS);
+    service_application(&app);
+    application_handle_event(&app, SECOND_TICK);
+    service_application(&app);
+    TEST_ASSERT_EQUAL(RINGING, app.state_machines[0].get_state());
+    TEST_ASSERT_FALSE(app.buzzer.is_finished());
+
+    application_handle_event(&app, CW_PRESSED_ROTATION);
+    TEST_ASSERT_EQUAL(1, app.current_active_sm);
+    tone_count = 0;
+    application_handle_event(&app, SINGLE_PRESS);
+    service_application(&app);
+    TEST_ASSERT_EQUAL(RUNNING, app.state_machines[1].get_state());
+    TEST_ASSERT_EQUAL(0, tone_count);
+    TEST_ASSERT_FALSE(app.buzzer.is_finished());
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -182,6 +243,10 @@ int main()
     RUN_TEST(test_charged_battery_shows_no_warning_when_waking_up);
     RUN_TEST(test_low_battery_warning_disappears_after_a_while);
     RUN_TEST(test_interaction_dismisses_the_low_battery_warning_and_is_handled);
+    RUN_TEST(test_starting_a_timer_plays_a_cue);
+    RUN_TEST(test_starting_a_stopwatch_plays_a_cue);
+    RUN_TEST(test_resuming_a_paused_timer_plays_a_cue);
+    RUN_TEST(test_starting_a_timer_while_another_rings_doesnt_silence_it);
 
     UNITY_END();
 }
