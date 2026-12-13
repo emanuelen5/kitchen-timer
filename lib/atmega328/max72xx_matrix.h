@@ -9,6 +9,7 @@
 
 void matrix_set_pixel(uint8_t x, uint8_t y, bool is_on);
 void matrix_update(void);
+bool matrix_update_next_row(void);
 void matrix_buffer_clear(void);
 
 #endif // LIB_MAX72XX_MATRIX_H

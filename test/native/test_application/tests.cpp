@@ -226,6 +226,106 @@ void test_starting_a_timer_while_another_rings_doesnt_silence_it(void)
     TEST_ASSERT_FALSE(app.buzzer.is_finished());
 }
 
+void test_timer_transitions_record_start_and_pause_in_order(void)
+{
+    TimerTransition transition;
+    TEST_ASSERT_FALSE(app.timer_transitions.pop(transition));
+
+    active_sm()->handle_event(SINGLE_PRESS);
+    active_sm()->handle_event(SINGLE_PRESS);
+    active_sm()->set_state(PAUSED);
+
+    TEST_ASSERT_TRUE(app.timer_transitions.pop(transition));
+    TEST_ASSERT_EQUAL(0, transition.timer_index);
+    TEST_ASSERT_EQUAL(SET_TIME, transition.from);
+    TEST_ASSERT_EQUAL(RUNNING, transition.to);
+    TEST_ASSERT_TRUE(app.timer_transitions.pop(transition));
+    TEST_ASSERT_EQUAL(0, transition.timer_index);
+    TEST_ASSERT_EQUAL(RUNNING, transition.from);
+    TEST_ASSERT_EQUAL(PAUSED, transition.to);
+    TEST_ASSERT_FALSE(app.timer_transitions.pop(transition));
+}
+
+void test_timer_transitions_hold_all_expirations_from_one_tick(void)
+{
+    for (auto &timer : app.state_machines)
+    {
+        timer.timer.original_time = 1;
+        timer.handle_event(SINGLE_PRESS);
+    }
+
+    TimerTransition transition;
+    for (uint8_t index = 0; index < MAX_TIMERS; index++)
+        TEST_ASSERT_TRUE(app.timer_transitions.pop(transition));
+
+    for (auto &timer : app.state_machines)
+        timer.handle_event(SECOND_TICK);
+
+    TEST_ASSERT_FALSE(app.timer_transitions.has_overflowed());
+    for (uint8_t index = 0; index < MAX_TIMERS; index++)
+    {
+        TEST_ASSERT_TRUE(app.timer_transitions.pop(transition));
+        TEST_ASSERT_EQUAL(index, transition.timer_index);
+        TEST_ASSERT_EQUAL(RUNNING, transition.from);
+        TEST_ASSERT_EQUAL(RINGING, transition.to);
+    }
+    TEST_ASSERT_FALSE(app.timer_transitions.pop(transition));
+}
+
+void test_start_then_pause_before_service_still_plays_cue(void)
+{
+    application_handle_event(&app, SINGLE_PRESS);
+    application_handle_event(&app, SINGLE_PRESS);
+    service_application(&app);
+    TEST_ASSERT_EQUAL(PAUSED, active_sm()->get_state());
+    TEST_ASSERT_EQUAL(1, tone_count);
+}
+
+void test_simultaneous_expirations_keep_alarm_on_until_last_timer_stops(void)
+{
+    for (uint8_t index = 0; index < 2; index++)
+    {
+        app.state_machines[index].timer.original_time = 1;
+        app.state_machines[index].handle_event(SINGLE_PRESS);
+    }
+    application_process_timer_transitions(&app);
+    application_handle_event(&app, SECOND_TICK);
+    TEST_ASSERT_EQUAL(0, app.current_active_sm);
+    TEST_ASSERT_FALSE(app.buzzer.is_finished());
+
+    application_handle_event(&app, SINGLE_PRESS);
+    TEST_ASSERT_EQUAL(1, app.current_active_sm);
+    TEST_ASSERT_FALSE(app.buzzer.is_finished());
+
+    application_handle_event(&app, SINGLE_PRESS);
+    TEST_ASSERT_TRUE(app.buzzer.is_finished());
+}
+
+void test_ringing_timer_expires_as_another_timer_starts_ringing(void)
+{
+    app.state_machines[0].set_state(RINGING);
+    application_process_timer_transitions(&app);
+    app.state_machines[0].seconds_in_state = RINGING_TIMEOUT - 1;
+    app.state_machines[1].timer.original_time = 1;
+    app.state_machines[1].handle_event(SINGLE_PRESS);
+    application_process_timer_transitions(&app);
+
+    application_handle_event(&app, SECOND_TICK);
+    TEST_ASSERT_EQUAL(SET_TIME, app.state_machines[0].get_state());
+    TEST_ASSERT_EQUAL(RINGING, app.state_machines[1].get_state());
+    TEST_ASSERT_EQUAL(1, app.current_active_sm);
+    TEST_ASSERT_FALSE(app.buzzer.is_finished());
+}
+
+void test_repeated_inputs_drain_transition_queue(void)
+{
+    for (uint8_t index = 0; index < MAX_TIMERS * 2; index++)
+        application_handle_event(&app, SINGLE_PRESS);
+    TimerTransition transition;
+    TEST_ASSERT_FALSE(app.timer_transitions.pop(transition));
+    TEST_ASSERT_FALSE(app.timer_transitions.has_overflowed());
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -247,6 +347,13 @@ int main()
     RUN_TEST(test_starting_a_stopwatch_plays_a_cue);
     RUN_TEST(test_resuming_a_paused_timer_plays_a_cue);
     RUN_TEST(test_starting_a_timer_while_another_rings_doesnt_silence_it);
+
+    RUN_TEST(test_timer_transitions_record_start_and_pause_in_order);
+    RUN_TEST(test_timer_transitions_hold_all_expirations_from_one_tick);
+    RUN_TEST(test_start_then_pause_before_service_still_plays_cue);
+    RUN_TEST(test_simultaneous_expirations_keep_alarm_on_until_last_timer_stops);
+    RUN_TEST(test_ringing_timer_expires_as_another_timer_starts_ringing);
+    RUN_TEST(test_repeated_inputs_drain_transition_queue);
 
     UNITY_END();
 }

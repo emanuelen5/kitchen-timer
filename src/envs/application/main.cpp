@@ -69,6 +69,7 @@ void second_tick_cb(void)
 void on_line_received(char *line)
 {
     handle_command(line, &command_callbacks, &app);
+    application_process_timer_transitions(&app);
 }
 
 int main()
@@ -104,6 +105,7 @@ int main()
         service_application(&app);
 
         render(&app);
+        refresh_to_hw(&app);
     }
 
     return 0;

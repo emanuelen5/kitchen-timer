@@ -2,6 +2,7 @@
 #define LIB_STATE_MACHINE_H
 
 #include <stdint.h>
+#include "ring-queue.h"
 #include "timer.h"
 #include "events.h"
 
@@ -12,6 +13,15 @@ typedef enum
     PAUSED,
     RINGING,
 } state_t;
+
+struct TimerTransition
+{
+    uint8_t timer_index;
+    state_t from;
+    state_t to;
+};
+
+using TimerTransitionQueue = RingQueue<TimerTransition>;
 
 typedef enum
 {
@@ -36,7 +46,7 @@ struct state_machine_t
     uint8_t consecutive_rotations;
     bool last_rotation_was_cw;
 
-    void init();
+    void init(TimerTransitionQueue *transitions = nullptr, uint8_t timer_index = 0);
     void reset();
     void set_state(state_t new_state);
     void set_ringing_display(ringing_display_t new_ringing_display);
@@ -49,6 +59,10 @@ struct state_machine_t
     uint16_t get_ringing_display_time();
     state_t get_state();
     bool is_idle();
+
+private:
+    TimerTransitionQueue *transitions = nullptr;
+    uint8_t timer_index = 0;
 };
 
 bool is_interactive_event(event_t event);

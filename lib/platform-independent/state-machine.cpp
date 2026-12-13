@@ -7,8 +7,11 @@ uint16_t millis(void);
 
 void state_machine_t::set_state(state_t new_state)
 {
+    const state_t old_state = this->state;
     this->seconds_in_state = 0;
     this->state = new_state;
+    if (this->transitions && old_state != new_state)
+        this->transitions->push({this->timer_index, old_state, new_state});
 }
 
 void state_machine_t::set_ringing_display(ringing_display_t new_ringing_display)
@@ -30,8 +33,10 @@ bool state_machine_t::is_idle()
     return this->state == SET_TIME && this->timer.original_time == 0;
 }
 
-void state_machine_t::init()
+void state_machine_t::init(TimerTransitionQueue *transitions, uint8_t timer_index)
 {
+    this->transitions = transitions;
+    this->timer_index = timer_index;
     this->state = SET_TIME;
     this->seconds_in_state = 0;
     this->consecutive_rotations = 0;

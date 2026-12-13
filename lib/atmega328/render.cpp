@@ -328,7 +328,6 @@ static void render_snake_view(application_t *app)
     const bool show_food_and_head = game->status != SNAKE_PAUSED || get_blink_state(&timer_digits_blink, TIMER_DIGITS_BLINK_RATE);
     matrix_set_pixel(game->head.x, game->head.y, show_food_and_head);
 
-
     matrix_set_pixel(game->food.x, game->food.y, show_food_and_head);
 
     if (game->status == SNAKE_GAME_OVER)
@@ -353,6 +352,12 @@ static void render_snake_view(application_t *app)
 
 static void render_current_view(application_t *app)
 {
+    if (app->showing_low_battery_warning)
+    {
+        draw_label("LOW ", DIGITS_X_OFFSET, DIGITS_Y_OFFSET);
+        return;
+    }
+
     switch (app->current_view)
     {
     case ACTIVE_TIMER_VIEW:
@@ -390,16 +395,20 @@ static void render_current_view(application_t *app)
     }
 }
 
+void refresh_to_hw(application_t *app)
+{
+    if (!app->frame_in_progress)
+        return;
+
+    app->frame_in_progress = !matrix_update_next_row();
+}
+
 void render(application_t *app)
 {
+    if (app->frame_in_progress)
+        return;
+
     matrix_buffer_clear();
-    if (app->showing_low_battery_warning)
-    {
-        draw_label("LOW ", DIGITS_X_OFFSET, DIGITS_Y_OFFSET);
-    }
-    else
-    {
-        render_current_view(app);
-    }
-    matrix_update();
+    render_current_view(app);
+    app->frame_in_progress = true;
 }

@@ -1,6 +1,7 @@
 #include "max72xx_matrix.h"
 #include "util.h"
 #include "max72xx.h"
+#include "SPI.h"
 
 static uint8_t matrix_buffer[MAX72XX_NUM_DEVICES][ROW_COUNT];
 
@@ -57,6 +58,23 @@ void matrix_update(void)
     {
         matrix_update_all_for_row(row);
     }
+}
+
+bool matrix_update_next_row(void)
+{
+    static uint8_t next_row = 0;
+
+    if (is_SPI_transfer_ongoing())
+        return false;
+
+    matrix_update_all_for_row(next_row);
+    next_row++;
+    if (next_row == ROW_COUNT)
+    {
+        next_row = 0;
+        return true;
+    }
+    return false;
 }
 
 void matrix_buffer_clear(void)

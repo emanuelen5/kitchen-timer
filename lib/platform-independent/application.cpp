@@ -29,11 +29,12 @@ static void check_battery_voltage(application_t *app)
 void init_application(application_t *app)
 {
     app->current_view = ACTIVE_TIMER_VIEW;
+    app->timer_transitions.init(app->timer_transition_buffer, app->timer_transition_buffer_size);
+    app->frame_in_progress = false;
 
     for (int8_t i = 0; i < MAX_TIMERS; i++)
     {
-        app->state_machines[i].init();
-        app->previous_sm_states[i] = app->state_machines[i].state;
+        app->state_machines[i].init(&app->timer_transitions, i);
     }
 
     uint8_t last_brightness_setting;
@@ -66,25 +67,6 @@ void init_application(application_t *app)
     check_battery_voltage(app);
 }
 
-static bool sm_transitioned_into_state(application_t *app, uint8_t sm_index, state_t into)
-{
-    state_t current_state = app->state_machines[sm_index].state;
-    state_t previous_state = app->previous_sm_states[sm_index];
-    return current_state == into && previous_state != into;
-}
-
-static bool sm_transitioned_from_state(application_t *app, uint8_t sm_index, state_t from)
-{
-    state_t current_state = app->state_machines[sm_index].state;
-    state_t previous_state = app->previous_sm_states[sm_index];
-    return current_state != from && previous_state == from;
-}
-
-static bool sm_started(application_t *app, uint8_t sm_index)
-{
-    return sm_transitioned_into_state(app, sm_index, RUNNING);
-}
-
 static bool any_timer_has_state(application_t *app, state_t state)
 {
     for (int i = 0; i < MAX_TIMERS; i++)
@@ -95,10 +77,58 @@ static bool any_timer_has_state(application_t *app, state_t state)
     return false;
 }
 
+void application_process_timer_transitions(application_t *app)
+{
+    TimerTransition transition;
+    uint8_t first_new_ringing = MAX_TIMERS;
+    bool stopped_ringing = false;
+    bool started = false;
+
+    while (app->timer_transitions.pop(transition))
+    {
+        if (transition.to == RINGING &&
+            app->state_machines[transition.timer_index].state == RINGING &&
+            transition.timer_index < first_new_ringing)
+            first_new_ringing = transition.timer_index;
+        if (transition.from == RINGING)
+            stopped_ringing = true;
+        if (transition.to == RUNNING)
+            started = true;
+    }
+
+    if (first_new_ringing < MAX_TIMERS)
+    {
+        app->current_active_sm = first_new_ringing;
+        app->buzzer.start_melody(app->selected_melody);
+        app->power_save.handle_event(activity);
+    }
+    else if (stopped_ringing && !any_timer_has_state(app, RINGING))
+    {
+        app->buzzer.stop();
+    }
+    else if (stopped_ringing && app->state_machines[app->current_active_sm].state != RINGING)
+    {
+        for (uint8_t index = 0; index < MAX_TIMERS; index++)
+        {
+            if (app->state_machines[index].state == RINGING)
+            {
+                app->current_active_sm = index;
+                break;
+            }
+        }
+    }
+
+    if (started && !any_timer_has_state(app, RINGING))
+        app->buzzer.start_melody(get_other_sound(timer_started), 0);
+}
+
 void service_application(application_t *app)
 {
+    application_process_timer_transitions(app);
     for (uint8_t i = 0; i < MAX_TIMERS; i++)
         app->state_machines[i].service();
+
+    application_process_timer_transitions(app);
 
     app->buzzer.service();
     if (app->current_view == SNAKE_VIEW)
@@ -123,27 +153,6 @@ void service_application(application_t *app)
         }
     }
 
-    for (uint8_t i = 0; i < MAX_TIMERS; i++)
-    {
-        if (sm_transitioned_into_state(app, i, RINGING))
-        {
-            app->current_active_sm = i;
-            app->buzzer.start_melody(app->selected_melody);
-            app->power_save.handle_event(activity);
-            break;
-        }
-        else if (sm_transitioned_from_state(app, i, RINGING))
-        {
-            app->buzzer.stop();
-        }
-        else if (sm_started(app, i) && !any_timer_has_state(app, RINGING))
-        {
-            app->buzzer.start_melody(get_other_sound(timer_started), 0);
-        }
-    }
-
-    for (uint8_t i = 0; i < MAX_TIMERS; i++)
-        app->previous_sm_states[i] = app->state_machines[i].state;
 }
 
 static void select_previous_state_machine(application_t *app)
@@ -455,6 +464,7 @@ static void snake_view_event_handling(application_t *app, event_t event)
 
 void application_handle_event(application_t *app, event_t event)
 {
+    application_process_timer_transitions(app);
     state_machine_t *active_sm = &app->state_machines[app->current_active_sm];
 
     if (is_interactive_event(event))
@@ -541,4 +551,5 @@ void application_handle_event(application_t *app, event_t event)
             break;
         }
     }
+    application_process_timer_transitions(app);
 }

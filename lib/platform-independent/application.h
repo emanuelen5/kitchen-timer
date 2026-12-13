@@ -22,11 +22,13 @@ typedef enum {
     VIEW_COUNT
 } application_view_t;
 
-typedef struct
+struct application_t
 {
     application_view_t current_view;
     state_machine_t state_machines[MAX_TIMERS];
-    state_t previous_sm_states[MAX_TIMERS];
+    static constexpr uint8_t timer_transition_buffer_size = MAX_TIMERS + 1;
+    TimerTransition timer_transition_buffer[timer_transition_buffer_size];
+    TimerTransitionQueue timer_transitions;
     uint8_t current_active_sm;
     settings_menu_t settings_menu;
     Buzzer buzzer;
@@ -37,10 +39,12 @@ typedef struct
     bool showing_low_battery_warning;
     uint16_t millis_of_low_battery_warning;
     snake_game_t snake_game;
-} application_t;
+    bool frame_in_progress;
+};
 
 void init_application(application_t* app);
 void application_handle_event(application_t* app, event_t event);
+void application_process_timer_transitions(application_t* app);
 void service_application(application_t* app);
 
 #endif // LIB_APPLICTION_H
