@@ -15,79 +15,79 @@ constexpr uint8_t max72xx_max_brightness = 10;
 
 // Should be called while the display is off, so that the battery is close to
 // its resting voltage
-static void check_battery_voltage(application_t *app)
+void application_t::check_battery_voltage()
 {
     battery_measurement_t measurement;
     init_battery_measurement(&measurement);
     while (!battery_measurement_is_complete(&measurement))
         add_battery_measurement(&measurement, battery_centivolts());
 
-    app->showing_low_battery_warning = get_average_battery_voltage(&measurement) < LOW_BATTERY_CENTIVOLTS;
-    app->millis_of_low_battery_warning = millis();
+    this->showing_low_battery_warning = get_average_battery_voltage(&measurement) < LOW_BATTERY_CENTIVOLTS;
+    this->millis_of_low_battery_warning = millis();
 }
 
-void init_application(application_t *app)
+void application_t::init()
 {
-    app->current_view = ACTIVE_TIMER_VIEW;
-    app->timer_transitions.init(app->timer_transition_buffer, app->timer_transition_buffer_size);
-    app->frame_in_progress = false;
+    this->current_view = ACTIVE_TIMER_VIEW;
+    this->timer_transitions.init(this->timer_transition_buffer, this->timer_transition_buffer_size);
+    this->frame_in_progress = false;
 
     for (int8_t i = 0; i < MAX_TIMERS; i++)
     {
-        app->state_machines[i].init(&app->timer_transitions, i);
+        this->state_machines[i].init(&this->timer_transitions, i);
     }
 
     uint8_t last_brightness_setting;
     load_byte_setting(&last_brightness_setting, EEPROM_BRIGHTNESS_ADDR);
-    app->brightness = last_brightness_setting > max72xx_max_brightness ? max72xx_max_brightness : last_brightness_setting;
+    this->brightness = last_brightness_setting > max72xx_max_brightness ? max72xx_max_brightness : last_brightness_setting;
 
     uint8_t last_volume_setting;
     load_byte_setting(&last_volume_setting, EEPROM_VOLUME_ADDR);
-    app->buzzer.set_volume(last_volume_setting);
+    this->buzzer.set_volume(last_volume_setting);
 
     uint8_t last_melody_setting;
     load_byte_setting(&last_melody_setting, EEPROM_MELODY_ADDR);
     bool melody_in_eeprom_is_invalid = last_melody_setting >= (uint8_t)melody_count;
     if (melody_in_eeprom_is_invalid)
     {
-        app->selected_melody = ten_beeps;
+        this->selected_melody = ten_beeps;
     }
     else
     {
-        app->selected_melody = (MelodyType)last_melody_setting;
+        this->selected_melody = (MelodyType)last_melody_setting;
     }
 
-    app->power_save.init(&app->brightness);
+    this->power_save.init(&this->brightness);
 
-    app->current_active_sm = 0;
-    app->state_machines[0].set_state(SET_TIME);
+    this->current_active_sm = 0;
+    this->state_machines[0].set_state(SET_TIME);
 
-    init_settings_menu(&app->settings_menu);
-    init_battery_measurement(&app->battery_measurement);
-    check_battery_voltage(app);
+    init_settings_menu(&this->settings_menu);
+    init_battery_measurement(&this->battery_measurement);
+    this->check_battery_voltage();
 }
 
-static bool any_timer_has_state(application_t *app, state_t state)
+bool application_t::any_timer_has_state(state_t state)
 {
     for (int i = 0; i < MAX_TIMERS; i++)
     {
-        if (app->state_machines[i].state == state)
+        if (this->state_machines[i].state == state)
             return true;
     }
     return false;
 }
 
-void application_process_timer_transitions(application_t *app)
+void application_t::process_timer_transitions()
 {
     TimerTransition transition;
     uint8_t first_new_ringing = MAX_TIMERS;
     bool stopped_ringing = false;
     bool started = false;
 
-    while (app->timer_transitions.pop(transition))
+    while (this->timer_transitions.pop(transition))
     {
         if (transition.to == RINGING &&
-            app->state_machines[transition.timer_index].state == RINGING &&
+            this->state_machines[transition.timer_index].state == RINGING &&
             transition.timer_index < first_new_ringing)
             first_new_ringing = transition.timer_index;
         if (transition.from == RINGING)
@@ -98,103 +98,103 @@ void application_process_timer_transitions(application_t *app)
 
     if (first_new_ringing < MAX_TIMERS)
     {
-        app->current_active_sm = first_new_ringing;
-        app->buzzer.start_melody(app->selected_melody);
-        app->power_save.handle_event(activity);
+        this->current_active_sm = first_new_ringing;
+        this->buzzer.start_melody(this->selected_melody);
+        this->power_save.handle_event(activity);
     }
-    else if (stopped_ringing && !any_timer_has_state(app, RINGING))
+    else if (stopped_ringing && !this->any_timer_has_state(RINGING))
     {
-        app->buzzer.stop();
+        this->buzzer.stop();
     }
-    else if (stopped_ringing && app->state_machines[app->current_active_sm].state != RINGING)
+    else if (stopped_ringing && this->state_machines[this->current_active_sm].state != RINGING)
     {
         for (uint8_t index = 0; index < MAX_TIMERS; index++)
         {
-            if (app->state_machines[index].state == RINGING)
+            if (this->state_machines[index].state == RINGING)
             {
-                app->current_active_sm = index;
+                this->current_active_sm = index;
                 break;
             }
         }
     }
 
-    if (started && !any_timer_has_state(app, RINGING))
-        app->buzzer.start_melody(get_other_sound(timer_started), 0);
+    if (started && !this->any_timer_has_state(RINGING))
+        this->buzzer.start_melody(get_other_sound(timer_started), 0);
 }
 
-void service_application(application_t *app)
+void application_t::service()
 {
-    application_process_timer_transitions(app);
+    this->process_timer_transitions();
     for (uint8_t i = 0; i < MAX_TIMERS; i++)
-        app->state_machines[i].service();
+        this->state_machines[i].service();
 
-    application_process_timer_transitions(app);
+    this->process_timer_transitions();
 
-    app->buzzer.service();
-    if (app->current_view == SNAKE_VIEW)
+    this->buzzer.service();
+    if (this->current_view == SNAKE_VIEW)
     {
-        service_snake_game(&app->snake_game, millis());
+        service_snake_game(&this->snake_game, millis());
     }
 
-    if (app->current_view == BATTERY_CHARGE_VIEW && !battery_measurement_is_complete(&app->battery_measurement))
+    if (this->current_view == BATTERY_CHARGE_VIEW && !battery_measurement_is_complete(&this->battery_measurement))
     {
-        uint8_t brightness = app->brightness;
+        uint8_t saved_brightness = this->brightness;
         minimize_battery_voltage_jitter();
-        add_battery_measurement(&app->battery_measurement, battery_centivolts());
-        max72xx_set_intensity(brightness);
+        add_battery_measurement(&this->battery_measurement, battery_centivolts());
+        max72xx_set_intensity(saved_brightness);
     }
 
-    if (app->showing_low_battery_warning)
+    if (this->showing_low_battery_warning)
     {
-        uint16_t time_since_low_battery_warning = millis() - app->millis_of_low_battery_warning;
+        uint16_t time_since_low_battery_warning = millis() - this->millis_of_low_battery_warning;
         if (time_since_low_battery_warning >= LOW_BATTERY_WARNING_DURATION)
         {
-            app->showing_low_battery_warning = false;
+            this->showing_low_battery_warning = false;
         }
     }
 
 }
 
-static void select_previous_state_machine(application_t *app)
+void application_t::select_previous_state_machine()
 {
     const uint8_t first_sm = 0;
-    for (int8_t i = app->current_active_sm - 1; i >= first_sm; i--)
+    for (int8_t i = this->current_active_sm - 1; i >= first_sm; i--)
     {
-        if (!app->state_machines[i].is_idle())
+        if (!this->state_machines[i].is_idle())
         {
-            app->current_active_sm = i;
+            this->current_active_sm = i;
             break;
         }
     }
 }
 
-static void select_next_state_machine(application_t *app)
+void application_t::select_next_state_machine()
 {
     const uint8_t last_sm = MAX_TIMERS - 1;
-    for (uint8_t i = app->current_active_sm + 1; i <= last_sm; i++)
+    for (uint8_t i = this->current_active_sm + 1; i <= last_sm; i++)
     {
-        if (!app->state_machines[i].is_idle())
+        if (!this->state_machines[i].is_idle())
         {
-            app->current_active_sm = i;
+            this->current_active_sm = i;
             break;
         }
     }
 }
 
-static void pass_event_to_all_state_machines(application_t *app, event_t event)
+void application_t::pass_event_to_all_state_machines(event_t event)
 {
     for (int8_t i = 0; i < MAX_TIMERS; i++)
-        app->state_machines[i].handle_event(event);
+        this->state_machines[i].handle_event(event);
 }
 
-static void try_to_open_new_timer(application_t *app)
+void application_t::try_to_open_new_timer()
 {
     for (int i = 0; i < MAX_TIMERS; i++)
     {
-        if (app->state_machines[i].is_idle())
+        if (this->state_machines[i].is_idle())
         {
-            app->current_active_sm = i;
-            app->state_machines[i].set_state(SET_TIME);
+            this->current_active_sm = i;
+            this->state_machines[i].set_state(SET_TIME);
             return;
         }
     }
@@ -221,55 +221,55 @@ static void previous_setting_menu_option(settings_menu_t *settings_menu)
     }
 }
 
-static void going_back_to_setting_menu_from_submenu(application_t *app, settings_menu_t *settings_menu)
+void application_t::going_back_to_setting_menu_from_submenu()
 {
-    settings_menu->current_menu_position = settings_menu->selected_setting;
-    app->current_view = SETTINGS_MENU_VIEW;
+    this->settings_menu.current_menu_position = this->settings_menu.selected_setting;
+    this->current_view = SETTINGS_MENU_VIEW;
 }
 
-static void settings_menu_event_handling(application_t *app, event_t event)
+void application_t::settings_menu_event_handling(event_t event)
 {
-    settings_menu_t *settings_menu = &app->settings_menu;
+    settings_menu_t *menu = &this->settings_menu;
     switch (event)
     {
     case CW_ROTATION:
     case CW_ROTATION_FAST:
-        next_settings_menu_option(settings_menu);
+        next_settings_menu_option(menu);
         break;
 
     case CCW_ROTATION:
     case CCW_ROTATION_FAST:
-        previous_setting_menu_option(settings_menu);
+        previous_setting_menu_option(menu);
         break;
 
     case SINGLE_PRESS:
-        settings_menu->selected_setting = settings_menu->current_menu_position;
-        switch (settings_menu->selected_setting)
+        menu->selected_setting = menu->current_menu_position;
+        switch (menu->selected_setting)
         {
         case BACK:
-            app->current_view = ACTIVE_TIMER_VIEW;
+            this->current_view = ACTIVE_TIMER_VIEW;
             break;
 
         case BRIGHTNESS:
-            app->current_view = BRIGHTNESS_SETTING_VIEW;
+            this->current_view = BRIGHTNESS_SETTING_VIEW;
             break;
 
         case VOLUME:
-            app->current_view = VOLUME_SETTING_VIEW;
+            this->current_view = VOLUME_SETTING_VIEW;
             break;
 
         case BATTERY_V:
-            app->current_view = BATTERY_CHARGE_VIEW;
-            init_battery_measurement(&app->battery_measurement);
+            this->current_view = BATTERY_CHARGE_VIEW;
+            init_battery_measurement(&this->battery_measurement);
             break;
 
         case MELODY:
-            app->current_view = MELODY_SELECT_VIEW;
+            this->current_view = MELODY_SELECT_VIEW;
             break;
 
         case SNAKE:
-            snake_restart(&app->snake_game, millis());
-            app->current_view = SNAKE_VIEW;
+            snake_restart(&this->snake_game, millis());
+            this->current_view = SNAKE_VIEW;
             break;
 
         default:
@@ -278,34 +278,34 @@ static void settings_menu_event_handling(application_t *app, event_t event)
         break;
 
     case LONG_PRESS:
-        app->current_view = ACTIVE_TIMER_VIEW;
+        this->current_view = ACTIVE_TIMER_VIEW;
 
     default:
         break;
     }
 }
 
-void brightness_setting_event_handling(application_t *app, event_t event)
+void application_t::brightness_setting_event_handling(event_t event)
 {
     switch (event)
     {
     case CW_ROTATION:
     case CW_ROTATION_FAST:
-        if (app->brightness < max72xx_max_brightness)
-            app->brightness++;
-        max72xx_set_intensity(app->brightness);
+        if (this->brightness < max72xx_max_brightness)
+            this->brightness++;
+        max72xx_set_intensity(this->brightness);
         break;
 
     case CCW_ROTATION:
     case CCW_ROTATION_FAST:
-        if (app->brightness > 0)
-            app->brightness--;
-        max72xx_set_intensity(app->brightness);
+        if (this->brightness > 0)
+            this->brightness--;
+        max72xx_set_intensity(this->brightness);
         break;
 
     case SINGLE_PRESS:
-        save_byte_setting(app->brightness, EEPROM_BRIGHTNESS_ADDR);
-        going_back_to_setting_menu_from_submenu(app, &app->settings_menu);
+        save_byte_setting(this->brightness, EEPROM_BRIGHTNESS_ADDR);
+        this->going_back_to_setting_menu_from_submenu();
         break;
 
     default:
@@ -313,17 +313,17 @@ void brightness_setting_event_handling(application_t *app, event_t event)
     }
 }
 
-void volume_setting_event_handling(application_t *app, event_t event)
+void application_t::volume_setting_event_handling(event_t event)
 {
-    uint8_t volume = app->buzzer.get_volume();
+    uint8_t volume = this->buzzer.get_volume();
 
     switch (event)
     {
     case CW_ROTATION:
     case CW_ROTATION_FAST:
         volume += 1;
-        app->buzzer.set_volume(volume);
-        app->buzzer.start_melody(volume_setting, 0);
+        this->buzzer.set_volume(volume);
+        this->buzzer.start_melody(volume_setting, 0);
         break;
 
     case CCW_ROTATION:
@@ -331,14 +331,14 @@ void volume_setting_event_handling(application_t *app, event_t event)
         if (volume > 0)
         {
             volume -= 1;
-            app->buzzer.set_volume(volume);
-            app->buzzer.start_melody(volume_setting, 0);
+            this->buzzer.set_volume(volume);
+            this->buzzer.start_melody(volume_setting, 0);
         }
         break;
 
     case SINGLE_PRESS:
-        save_byte_setting(app->buzzer.get_volume(), EEPROM_VOLUME_ADDR);
-        going_back_to_setting_menu_from_submenu(app, &app->settings_menu);
+        save_byte_setting(this->buzzer.get_volume(), EEPROM_VOLUME_ADDR);
+        this->going_back_to_setting_menu_from_submenu();
         break;
 
     default:
@@ -346,12 +346,12 @@ void volume_setting_event_handling(application_t *app, event_t event)
     }
 }
 
-void handle_battery_event(application_t *app, event_t event)
+void application_t::handle_battery_event(event_t event)
 {
     switch (event)
     {
     case SINGLE_PRESS:
-        going_back_to_setting_menu_from_submenu(app, &app->settings_menu);
+        this->going_back_to_setting_menu_from_submenu();
         break;
 
     default:
@@ -359,31 +359,31 @@ void handle_battery_event(application_t *app, event_t event)
     }
 }
 
-void melody_setting_event_handling(application_t *app, event_t event)
+void application_t::melody_setting_event_handling(event_t event)
 {
     uint8_t max_melody_count = (uint8_t)melody_count;
-    uint8_t selected_index = (uint8_t)app->selected_melody;
+    uint8_t selected_index = (uint8_t)this->selected_melody;
 
     switch (event)
     {
     case CW_ROTATION:
     case CW_ROTATION_FAST:
         selected_index = (selected_index + 1) % max_melody_count;
-        app->selected_melody = (MelodyType)selected_index;
-        app->buzzer.start_melody(app->selected_melody, 0);
+        this->selected_melody = (MelodyType)selected_index;
+        this->buzzer.start_melody(this->selected_melody, 0);
         break;
 
     case CCW_ROTATION:
     case CCW_ROTATION_FAST:
         selected_index = (selected_index + max_melody_count - 1) % max_melody_count; // negative modulo 1 does not seem to work.
-        app->selected_melody = (MelodyType)selected_index;
-        app->buzzer.start_melody(app->selected_melody, 0);
+        this->selected_melody = (MelodyType)selected_index;
+        this->buzzer.start_melody(this->selected_melody, 0);
         break;
 
     case SINGLE_PRESS:
-        app->buzzer.stop();
-        save_byte_setting((uint8_t)app->selected_melody, EEPROM_MELODY_ADDR);
-        going_back_to_setting_menu_from_submenu(app, &app->settings_menu);
+        this->buzzer.stop();
+        save_byte_setting((uint8_t)this->selected_melody, EEPROM_MELODY_ADDR);
+        this->going_back_to_setting_menu_from_submenu();
         break;
 
     default:
@@ -391,29 +391,29 @@ void melody_setting_event_handling(application_t *app, event_t event)
     }
 }
 
-static void snake_view_event_handling(application_t *app, event_t event)
+void application_t::snake_view_event_handling(event_t event)
 {
-    switch (app->snake_game.status)
+    switch (this->snake_game.status)
     {
     case SNAKE_RUNNING:
         switch (event)
         {
         case CW_ROTATION:
         case CW_ROTATION_FAST:
-            snake_turn_right(&app->snake_game);
+            snake_turn_right(&this->snake_game);
             break;
 
         case CCW_ROTATION:
         case CCW_ROTATION_FAST:
-            snake_turn_left(&app->snake_game);
+            snake_turn_left(&this->snake_game);
             break;
 
         case SINGLE_PRESS:
-            app->snake_game.status = SNAKE_PAUSED;
+            this->snake_game.status = SNAKE_PAUSED;
             break;
 
         case LONG_PRESS:
-            going_back_to_setting_menu_from_submenu(app, &app->settings_menu);
+            this->going_back_to_setting_menu_from_submenu();
             break;
 
         default:
@@ -426,11 +426,11 @@ static void snake_view_event_handling(application_t *app, event_t event)
         switch (event)
         {
         case SINGLE_PRESS:
-            app->snake_game.status = SNAKE_RUNNING;
+            this->snake_game.status = SNAKE_RUNNING;
             break;
 
         case LONG_PRESS:
-            going_back_to_setting_menu_from_submenu(app, &app->settings_menu);
+            this->going_back_to_setting_menu_from_submenu();
             break;
 
         default:
@@ -444,11 +444,11 @@ static void snake_view_event_handling(application_t *app, event_t event)
         switch (event)
         {
         case SINGLE_PRESS:
-            snake_restart(&app->snake_game, millis());
+            snake_restart(&this->snake_game, millis());
             break;
 
         case LONG_PRESS:
-            going_back_to_setting_menu_from_submenu(app, &app->settings_menu);
+            this->going_back_to_setting_menu_from_submenu();
             break;
 
         default:
@@ -462,59 +462,59 @@ static void snake_view_event_handling(application_t *app, event_t event)
     }
 }
 
-void application_handle_event(application_t *app, event_t event)
+void application_t::handle_event(event_t event)
 {
-    application_process_timer_transitions(app);
-    state_machine_t *active_sm = &app->state_machines[app->current_active_sm];
+    this->process_timer_transitions();
+    state_machine_t *active_sm = &this->state_machines[this->current_active_sm];
 
     if (is_interactive_event(event))
     {
         // The first event after sleeping only wakes the device up, so that e.g.
         // the press that wakes it doesn't also start the timer
-        const bool is_waking_up = app->power_save.is_asleep();
+        const bool is_waking_up = this->power_save.is_asleep();
         if (is_waking_up)
         {
             // Measure before the display is turned on and loads the battery
-            check_battery_voltage(app);
-            app->power_save.handle_event(PowerSaveEvent::activity);
+            this->check_battery_voltage();
+            this->power_save.handle_event(PowerSaveEvent::activity);
             return;
         }
 
-        app->showing_low_battery_warning = false;
-        app->power_save.handle_event(PowerSaveEvent::activity);
+        this->showing_low_battery_warning = false;
+        this->power_save.handle_event(PowerSaveEvent::activity);
     }
 
     if (event == SECOND_TICK)
     {
-        pass_event_to_all_state_machines(app, event);
-        if (any_timer_has_state(app, RINGING))
-            app->power_save.handle_event(PowerSaveEvent::activity);
-        else if (!any_timer_has_state(app, RUNNING))
-            app->power_save.handle_event(PowerSaveEvent::nothing_running_last_second);
+        this->pass_event_to_all_state_machines(event);
+        if (this->any_timer_has_state(RINGING))
+            this->power_save.handle_event(PowerSaveEvent::activity);
+        else if (!this->any_timer_has_state(RUNNING))
+            this->power_save.handle_event(PowerSaveEvent::nothing_running_last_second);
         else
-            app->power_save.handle_event(PowerSaveEvent::no_activity_last_second);
+            this->power_save.handle_event(PowerSaveEvent::no_activity_last_second);
     }
     else
     {
-        switch (app->current_view)
+        switch (this->current_view)
         {
         case ACTIVE_TIMER_VIEW:
             if (event == DOUBLE_PRESS && !active_sm->is_idle() && active_sm->state != RINGING)
             {
-                try_to_open_new_timer(app);
+                this->try_to_open_new_timer();
             }
             else if (event == DOUBLE_PRESS && active_sm->is_idle())
             {
-                app->settings_menu.current_menu_position = BRIGHTNESS;
-                app->current_view = SETTINGS_MENU_VIEW;
+                this->settings_menu.current_menu_position = BRIGHTNESS;
+                this->current_view = SETTINGS_MENU_VIEW;
             }
             else if (event == CW_PRESSED_ROTATION)
             {
-                select_next_state_machine(app);
+                this->select_next_state_machine();
             }
             else if (event == CCW_PRESSED_ROTATION)
             {
-                select_previous_state_machine(app);
+                this->select_previous_state_machine();
             }
             else
             {
@@ -523,27 +523,27 @@ void application_handle_event(application_t *app, event_t event)
             break;
 
         case SETTINGS_MENU_VIEW:
-            settings_menu_event_handling(app, event);
+            this->settings_menu_event_handling(event);
             break;
 
         case BRIGHTNESS_SETTING_VIEW:
-            brightness_setting_event_handling(app, event);
+            this->brightness_setting_event_handling(event);
             break;
 
         case VOLUME_SETTING_VIEW:
-            volume_setting_event_handling(app, event);
+            this->volume_setting_event_handling(event);
             break;
 
         case BATTERY_CHARGE_VIEW:
-            handle_battery_event(app, event);
+            this->handle_battery_event(event);
             break;
 
         case MELODY_SELECT_VIEW:
-            melody_setting_event_handling(app, event);
+            this->melody_setting_event_handling(event);
             break;
 
         case SNAKE_VIEW:
-            snake_view_event_handling(app, event);
+            this->snake_view_event_handling(event);
             break;
 
         default:
@@ -551,5 +551,5 @@ void application_handle_event(application_t *app, event_t event)
             break;
         }
     }
-    application_process_timer_transitions(app);
+    this->process_timer_transitions();
 }

@@ -69,7 +69,7 @@ void second_tick_cb(void)
 void on_line_received(char *line)
 {
     handle_command(line, &command_callbacks, &app);
-    application_process_timer_transitions(&app);
+    app.process_timer_transitions();
 }
 
 int main()
@@ -83,7 +83,7 @@ int main()
     init_hw_max72xx();
     init_queue(&eventQueue, event_queue_buffer, queue_buffer_size);
     init_hw_rotary_encoder(button);
-    init_application(&app);
+    app.init();
     max72xx_set_intensity(app.brightness);
     sei();
 
@@ -100,9 +100,9 @@ int main()
         dequeue_return_t event;
         while ((event = dequeue(&eventQueue)).is_valid)
         {
-            application_handle_event(&app, (event_t)event.value);
+            app.handle_event((event_t)event.value);
         }
-        service_application(&app);
+        app.service();
 
         render(&app);
         refresh_to_hw(&app);

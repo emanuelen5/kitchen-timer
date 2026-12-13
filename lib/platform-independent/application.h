@@ -40,11 +40,26 @@ struct application_t
     uint16_t millis_of_low_battery_warning;
     snake_game_t snake_game;
     bool frame_in_progress;
-};
 
-void init_application(application_t* app);
-void application_handle_event(application_t* app, event_t event);
-void application_process_timer_transitions(application_t* app);
-void service_application(application_t* app);
+    void init();
+    void handle_event(event_t event);
+    void process_timer_transitions();
+    void service();
+
+private:
+    void check_battery_voltage();
+    bool any_timer_has_state(state_t state);
+    void select_previous_state_machine();
+    void select_next_state_machine();
+    void pass_event_to_all_state_machines(event_t event);
+    void try_to_open_new_timer();
+    void going_back_to_setting_menu_from_submenu();
+    void settings_menu_event_handling(event_t event);
+    void brightness_setting_event_handling(event_t event);
+    void volume_setting_event_handling(event_t event);
+    void handle_battery_event(event_t event);
+    void melody_setting_event_handling(event_t event);
+    void snake_view_event_handling(event_t event);
+};
 
 #endif // LIB_APPLICTION_H

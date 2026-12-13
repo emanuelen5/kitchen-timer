@@ -42,12 +42,12 @@ unsigned long millis()
 void toneAC(unsigned long, unsigned char) {}
 void noToneAC() {}
 
-void init_application(application_t *app)
+void application_t::init()
 {
-    app->brightness = 10;
-    app->buzzer.set_volume(10);
-    app->current_active_sm = 0;
-    app->state_machines[0].set_state(SET_TIME);
+    this->brightness = 10;
+    this->buzzer.set_volume(10);
+    this->current_active_sm = 0;
+    this->state_machines[0].set_state(SET_TIME);
 }
 
 void test_led(bool is_on)
@@ -294,7 +294,7 @@ void test_reboot_command(void)
 int main(void) {
     UNITY_BEGIN();
 
-    init_application(&app);
+    app.init();
 
     RUN_TEST(test_test_led_on_command);
     RUN_TEST(test_test_led_off_command);
