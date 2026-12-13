@@ -44,8 +44,17 @@ void SPI_transmit_byte(uint8_t byte)
     SPDR = byte;
 }
 
+bool is_SPI_transfer_ongoing()
+{
+    return (PORTB & bit(CS_PIN)) == 0;
+}
+
 void add_to_SPI_queue(uint8_t value)
 {
+    while (is_SPI_transfer_ongoing())
+    {
+    }
+
     cli();
     add_to_queue(&SPI_queue, value);
     sei();
@@ -55,11 +64,6 @@ dequeue_return_t dequeue_from_SPI_queue(void)
 {
     dequeue_return_t return_value = dequeue(&SPI_queue);
     return return_value;
-}
-
-bool is_SPI_transfer_ongoing()
-{
-    return (PORTB & bit(CS_PIN)) == 0;
 }
 
 void start_SPI_transfer()
