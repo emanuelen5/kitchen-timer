@@ -1,15 +1,9 @@
 #ifndef UINT8_QUEUE_H
 #define UINT8_QUEUE_H
 
-#include <stdint.h>
+#include "ring-queue.h"
 
-typedef struct {
-    uint8_t *data;
-    uint8_t size ;
-    uint8_t front ;
-    uint8_t rear ;
-    bool has_overflowed;
-} uint8_queue_t;
+using uint8_queue_t = RingQueue<uint8_t>;
 
 typedef struct
 {
