@@ -21,7 +21,7 @@ jobs:
           key: ${{ runner.os }}-pio
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.9'
+          python-version: '3.14'
       - name: Install PlatformIO Core
         run: pip install --upgrade platformio
 
@@ -40,7 +40,7 @@ jobs:
           key: ${{ runner.os }}-pio
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.9'
+          python-version: '3.14'
       - name: Install PlatformIO Core
         run: pip install --upgrade platformio
       - name: Build target test code, without testing it
