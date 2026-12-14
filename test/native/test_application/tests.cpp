@@ -326,6 +326,84 @@ void test_repeated_inputs_drain_transition_queue(void)
     TEST_ASSERT_FALSE(app.timer_transitions.has_overflowed());
 }
 
+static void tick_seconds(uint8_t seconds)
+{
+    for (uint8_t second = 0; second < seconds; second++)
+        app.handle_event(SECOND_TICK);
+}
+
+static void open_timer_while_stopwatch_runs(void)
+{
+    app.handle_event(SINGLE_PRESS);
+    app.handle_event(DOUBLE_PRESS);
+    TEST_ASSERT_EQUAL(1, app.current_active_sm);
+}
+
+void test_idle_selection_returns_to_running_timer_after_ten_seconds(void)
+{
+    open_timer_while_stopwatch_runs();
+    tick_seconds(9);
+    TEST_ASSERT_EQUAL(1, app.current_active_sm);
+    tick_seconds(1);
+    TEST_ASSERT_EQUAL(0, app.current_active_sm);
+    TEST_ASSERT_TRUE(app.state_machines[1].is_idle());
+    TEST_ASSERT_EQUAL(RUNNING, active_sm()->state);
+    TEST_ASSERT_EQUAL(10, active_sm()->timer.elapsed_time);
+}
+
+void test_interaction_restarts_inactive_selection_timeout(void)
+{
+    open_timer_while_stopwatch_runs();
+    tick_seconds(9);
+    app.handle_event(CW_ROTATION);
+    tick_seconds(9);
+    TEST_ASSERT_EQUAL(1, app.current_active_sm);
+    TEST_ASSERT_EQUAL(5, active_sm()->timer.original_time);
+    tick_seconds(1);
+    TEST_ASSERT_EQUAL(0, app.current_active_sm);
+    TEST_ASSERT_TRUE(app.state_machines[1].is_idle());
+}
+
+void test_paused_selection_resets_and_returns_to_running_timer(void)
+{
+    open_timer_while_stopwatch_runs();
+    app.handle_event(SINGLE_PRESS);
+    app.handle_event(SINGLE_PRESS);
+    TEST_ASSERT_EQUAL(PAUSED, active_sm()->state);
+    tick_seconds(10);
+    TEST_ASSERT_EQUAL(0, app.current_active_sm);
+    TEST_ASSERT_TRUE(app.state_machines[1].is_idle());
+    TEST_ASSERT_FALSE(app.state_machines[1].is_stopwatch);
+}
+
+void test_inactive_selection_is_kept_without_a_running_timer(void)
+{
+    app.state_machines[0].timer.original_time = 10;
+    app.handle_event(DOUBLE_PRESS);
+    app.handle_event(CW_ROTATION);
+    tick_seconds(10);
+    TEST_ASSERT_EQUAL(1, app.current_active_sm);
+    TEST_ASSERT_EQUAL(5, active_sm()->timer.original_time);
+}
+
+void test_running_selection_is_not_reset(void)
+{
+    open_timer_while_stopwatch_runs();
+    app.handle_event(SINGLE_PRESS);
+    tick_seconds(10);
+    TEST_ASSERT_EQUAL(1, app.current_active_sm);
+    TEST_ASSERT_EQUAL(RUNNING, active_sm()->state);
+}
+
+void test_inactive_selection_does_not_interrupt_settings(void)
+{
+    open_timer_while_stopwatch_runs();
+    app.handle_event(DOUBLE_PRESS);
+    tick_seconds(10);
+    TEST_ASSERT_EQUAL(1, app.current_active_sm);
+    TEST_ASSERT_EQUAL(SETTINGS_MENU_VIEW, app.current_view);
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -354,6 +432,13 @@ int main()
     RUN_TEST(test_simultaneous_expirations_keep_alarm_on_until_last_timer_stops);
     RUN_TEST(test_ringing_timer_expires_as_another_timer_starts_ringing);
     RUN_TEST(test_repeated_inputs_drain_transition_queue);
+
+    RUN_TEST(test_idle_selection_returns_to_running_timer_after_ten_seconds);
+    RUN_TEST(test_interaction_restarts_inactive_selection_timeout);
+    RUN_TEST(test_paused_selection_resets_and_returns_to_running_timer);
+    RUN_TEST(test_inactive_selection_is_kept_without_a_running_timer);
+    RUN_TEST(test_running_selection_is_not_reset);
+    RUN_TEST(test_inactive_selection_does_not_interrupt_settings);
 
     UNITY_END();
 }

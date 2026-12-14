@@ -47,6 +47,7 @@ struct application_t
     void service();
 
 private:
+    uint8_t inactive_selection_seconds;
     void check_battery_voltage();
     bool any_timer_has_state(state_t state);
     void select_previous_state_machine();

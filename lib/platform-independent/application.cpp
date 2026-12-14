@@ -31,6 +31,7 @@ void application_t::init()
     this->current_view = ACTIVE_TIMER_VIEW;
     this->timer_transitions.init(this->timer_transition_buffer, this->timer_transition_buffer_size);
     this->frame_in_progress = false;
+    this->inactive_selection_seconds = 0;
 
     for (int8_t i = 0; i < MAX_TIMERS; i++)
     {
@@ -469,6 +470,7 @@ void application_t::handle_event(event_t event)
 
     if (is_interactive_event(event))
     {
+        this->inactive_selection_seconds = 0;
         // The first event after sleeping only wakes the device up, so that e.g.
         // the press that wakes it doesn't also start the timer
         const bool is_waking_up = this->power_save.is_asleep();
@@ -487,6 +489,27 @@ void application_t::handle_event(event_t event)
     if (event == SECOND_TICK)
     {
         this->pass_event_to_all_state_machines(event);
+        if (this->current_view == ACTIVE_TIMER_VIEW &&
+            active_sm->state != RUNNING && active_sm->state != RINGING &&
+            this->any_timer_has_state(RUNNING) && !this->any_timer_has_state(RINGING))
+        {
+            if (++this->inactive_selection_seconds >= 10)
+            {
+                active_sm->reset();
+                for (uint8_t index = 0; index < MAX_TIMERS; index++)
+                {
+                    if (this->state_machines[index].state == RUNNING)
+                    {
+                        this->current_active_sm = index;
+                        break;
+                    }
+                }
+                this->inactive_selection_seconds = 0;
+            }
+        }
+        else
+            this->inactive_selection_seconds = 0;
+
         if (this->any_timer_has_state(RINGING))
             this->power_save.handle_event(PowerSaveEvent::activity);
         else if (!this->any_timer_has_state(RUNNING))
