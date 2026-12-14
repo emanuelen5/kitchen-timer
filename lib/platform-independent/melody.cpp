@@ -142,14 +142,15 @@ PROGMEM const Note super_mario_melody[] = {
 };
 
 PROGMEM const Note started_cue[] = {
-    {NoteC8, 1},
     {NoteC7, 1},
+    {NoteC8, 2},
     end_of_melody,
 };
 
 PROGMEM const Note stopped_cue[] = {
-    {NoteC7, 1},
-    {NoteC8, 1},
+    {NoteC8, 2},
+    {NotePause, 2},
+    {NoteC7, 2},
     end_of_melody,
 };
 
@@ -171,11 +172,11 @@ const Note *melodies[] = {
     super_mario_melody,
 };
 
-// Must match the order of SoundCue enum
+// Must match the order of OtherSound enum
 const Note *sounds[] = {
     // Sound cues start here
-    stopped_cue,
     started_cue,
+    stopped_cue,
     canceled_cue,
 };
 
