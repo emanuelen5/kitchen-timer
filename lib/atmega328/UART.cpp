@@ -77,14 +77,14 @@ void UART_print_string(const char *str)
 
 ISR(USART_UDRE_vect)
 {
-    dequeue_return_t tx_letter = dequeue(&tx_queue);
-    if (!tx_letter.is_valid)
+    uint8_t tx_letter;
+    if (!tx_queue.pop(tx_letter))
     {
         disable_tx_interrupt();
         return;
     }
 
-    UDR0 = tx_letter.value;
+    UDR0 = tx_letter;
 }
 
 void UART_printf(const char* format, ...)
@@ -150,7 +150,7 @@ void UART_printf(const char* format, ...)
 ISR(USART_RX_vect)
 {
     char receivedChar = UDR0;
-    add_to_queue(&rx_queue, (uint8_t)receivedChar);
+    rx_queue.push((uint8_t)receivedChar);
 }
 
 

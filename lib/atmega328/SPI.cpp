@@ -55,9 +55,7 @@ void add_to_SPI_queue(uint8_t value)
     {
     }
 
-    cli();
     add_to_queue(&SPI_queue, value);
-    sei();
 }
 
 dequeue_return_t dequeue_from_SPI_queue(void)
@@ -86,10 +84,10 @@ ISR(SPI_STC_vect)
     bytes_transfered_counter++;
     if(bytes_transfered_counter < message_length)
     {
-        dequeue_return_t result = dequeue_from_SPI_queue();
-        if(result.is_valid)
+        uint8_t value;
+        if(SPI_queue.pop(value))
         {
-            SPI_transmit_byte(result.value);
+            SPI_transmit_byte(value);
         }
     } else
     {

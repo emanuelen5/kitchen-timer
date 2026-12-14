@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 
+// Concurrent access must be synchronized by the caller.
 template <typename Item>
 struct RingQueue
 {
@@ -17,24 +18,27 @@ struct RingQueue
 
     bool push(const Item &item)
     {
-        if (is_full())
+        const uint8_t write_index = rear;
+        const uint8_t next_write = next(write_index);
+        if (size < 2 || front == next_write)
         {
             overflowed = true;
             return false;
         }
 
-        data[rear] = item;
-        rear = next(rear);
+        data[write_index] = item;
+        rear = next_write;
         return true;
     }
 
     bool pop(Item &item)
     {
-        if (is_empty())
+        const uint8_t read_index = front;
+        if (read_index == rear)
             return false;
 
-        item = data[front];
-        front = next(front);
+        item = data[read_index];
+        front = next(read_index);
         return true;
     }
 
@@ -45,7 +49,9 @@ struct RingQueue
 
     uint8_t count() const
     {
-        return rear >= front ? rear - front : size - (front - rear);
+        const uint8_t read_index = front;
+        const uint8_t write_index = rear;
+        return write_index >= read_index ? write_index - read_index : size - (read_index - write_index);
     }
 
 private:

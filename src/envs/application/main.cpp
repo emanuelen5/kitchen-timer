@@ -42,27 +42,27 @@ void rotation_cb(rotation_dir_t dir, rotation_speed_t speed, bool held_down)
     else if (!held_down && dir == ccw)
         event = CCW_ROTATION;
 
-    add_to_queue(&eventQueue, event);
+    eventQueue.push(event);
 }
 
 void on_single_press(void)
 {
-    add_to_queue(&eventQueue, SINGLE_PRESS);
+    eventQueue.push(SINGLE_PRESS);
 }
 
 void on_double_press(void)
 {
-    add_to_queue(&eventQueue, DOUBLE_PRESS);
+    eventQueue.push(DOUBLE_PRESS);
 }
 
 void on_long_press(void)
 {
-    add_to_queue(&eventQueue, LONG_PRESS);
+    eventQueue.push(LONG_PRESS);
 }
 
 void second_tick_cb(void)
 {
-    add_to_queue(&eventQueue, SECOND_TICK);
+    eventQueue.push(SECOND_TICK);
 }
 
 

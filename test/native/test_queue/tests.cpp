@@ -112,6 +112,17 @@ void test_queue_count_after_rollover()
     TEST_ASSERT_EQUAL(buffer_size - 1, queue_count(&q));
 }
 
+void test_foreground_and_interrupt_operations_share_queue()
+{
+    add_to_queue(&q, 1);
+    TEST_ASSERT_TRUE(q.push(2));
+    TEST_ASSERT_EQUAL(1, dequeue(&q).value);
+    uint8_t value = 0;
+    TEST_ASSERT_TRUE(q.pop(value));
+    TEST_ASSERT_EQUAL(2, value);
+    TEST_ASSERT_TRUE(queue_is_empty(&q));
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -127,6 +138,7 @@ int main()
     RUN_TEST(test_when_overflow_flag_has_been_read_it_shall_be_cleared);
     RUN_TEST(test_queue_count_before_rollover);
     RUN_TEST(test_queue_count_after_rollover);
+    RUN_TEST(test_foreground_and_interrupt_operations_share_queue);
 
     UNITY_END();
 }
