@@ -21,9 +21,11 @@
 #define RINGING_DISPLAY_LABEL_DURATION 1000
 
 //Rotation configs
-// The longest pause between two rotation steps that still counts as the same
-// continuous rotation (i.e. keeps accelerating)
-#define ROTATION_ACCELERATION_TIMEOUT 150
+// Momentum gained per detent; it decays by 1 per ms, so turning faster than one
+// detent per ROTATION_MOMENTUM_PER_DETENT ms builds up acceleration
+#define ROTATION_MOMENTUM_PER_DETENT 90
+#define ROTATION_MOMENTUM_PER_LEVEL 800
+#define ROTATION_MAX_MULTIPLIER 3
 
 //Battery configs
 // Resting voltage below which the LiPo cell is due to be charged (~5-10% left)

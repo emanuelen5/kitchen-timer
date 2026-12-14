@@ -86,7 +86,7 @@ void test_when_asleep_rotation_only_wakes_it_up(void)
     app.handle_event(CW_ROTATION);
     TEST_ASSERT_EQUAL(0, active_sm()->get_target_time());
     app.handle_event(CW_ROTATION);
-    TEST_ASSERT_EQUAL(1, active_sm()->get_target_time());
+    TEST_ASSERT_EQUAL(5, active_sm()->get_target_time());
 }
 
 void test_when_asleep_double_press_only_wakes_it_up(void)
@@ -171,7 +171,7 @@ void test_interaction_dismisses_the_low_battery_warning_and_is_handled(void)
     app.handle_event(SINGLE_PRESS);
     app.handle_event(CW_ROTATION);
     TEST_ASSERT_FALSE(app.showing_low_battery_warning);
-    TEST_ASSERT_EQUAL(1, active_sm()->get_target_time());
+    TEST_ASSERT_EQUAL(5, active_sm()->get_target_time());
 }
 
 void test_starting_a_timer_plays_a_cue(void)

@@ -33,7 +33,7 @@ void test_when_in_set_time_increment_timer_on_cw_rotation(void)
 {
     sm.set_state(SET_TIME);
     sm.handle_event(CW_ROTATION);
-    TEST_ASSERT_EQUAL(1, sm.get_target_time());
+    TEST_ASSERT_EQUAL(5, sm.get_target_time());
 }
 
 void test_when_in_set_time_decrement_timer_on_ccw_rotation(void)
@@ -44,7 +44,7 @@ void test_when_in_set_time_decrement_timer_on_ccw_rotation(void)
     TEST_ASSERT_EQUAL(0, sm.get_target_time());
 }
 
-void test_when_in_set_time_change_timer_more_on_fast_rotation(void)
+void test_the_fast_rotation_flag_doesnt_change_the_step(void)
 {
     sm.set_state(SET_TIME);
     sm.handle_event(CW_ROTATION_FAST);
@@ -53,24 +53,35 @@ void test_when_in_set_time_change_timer_more_on_fast_rotation(void)
     TEST_ASSERT_EQUAL(0, sm.get_target_time());
 }
 
-void test_when_in_set_time_and_above_an_hour_change_timer_in_minutes(void)
+void test_the_step_size_depends_on_the_time(void)
 {
-    sm.set_state(SET_TIME);
-    sm.timer.original_time = 3600;
-    sm.handle_event(CW_ROTATION);
-    TEST_ASSERT_EQUAL(3660, sm.get_target_time());
-    sm.handle_event(CCW_ROTATION);
-    TEST_ASSERT_EQUAL(3600, sm.get_target_time());
+    const uint16_t cases[][2] = {
+        {0, 5},
+        {60, 70},
+        {10 * 60, 11 * 60},
+        {3600, 3900},
+        {3 * 3600, 3 * 3600 + 900},
+    };
+    for (auto &c : cases)
+    {
+        sm.init();
+        sm.timer.original_time = c[0];
+        sm.handle_event(CW_ROTATION);
+        TEST_ASSERT_EQUAL(c[1], sm.get_target_time());
+        sm.handle_event(CCW_ROTATION);
+        TEST_ASSERT_EQUAL(c[0], sm.get_target_time());
+    }
 }
 
-void test_when_in_set_time_and_above_an_hour_change_timer_in_5_minutes_on_fast_rotation(void)
+void test_rotation_snaps_to_the_grid(void)
 {
     sm.set_state(SET_TIME);
-    sm.timer.original_time = 3600;
-    sm.handle_event(CW_ROTATION_FAST);
-    TEST_ASSERT_EQUAL(3900, sm.get_target_time());
-    sm.handle_event(CCW_ROTATION_FAST);
-    TEST_ASSERT_EQUAL(3600, sm.get_target_time());
+    sm.timer.original_time = 62;
+    sm.handle_event(CW_ROTATION);
+    TEST_ASSERT_EQUAL(70, sm.get_target_time());
+    sm.timer.original_time = 62;
+    sm.handle_event(CCW_ROTATION);
+    TEST_ASSERT_EQUAL(60, sm.get_target_time());
 }
 
 void test_when_in_set_time_timer_doesnt_overflow(void)
@@ -97,78 +108,106 @@ void rotate(event_t event, uint8_t steps, uint16_t ms_between_steps = 10)
     }
 }
 
-void test_when_rotating_continuously_the_steps_accelerate(void)
+void set_full_momentum(bool cw)
+{
+    sm.last_rotation_was_cw = cw;
+    sm.millis_of_last_rotation = current_millis;
+    sm.rotation_momentum = (ROTATION_MAX_MULTIPLIER - 1) * ROTATION_MOMENTUM_PER_LEVEL;
+}
+
+void test_slow_rotation_never_accelerates(void)
 {
     sm.set_state(SET_TIME);
-    rotate(CW_ROTATION, 12);
-    TEST_ASSERT_EQUAL(12, sm.get_target_time());
-    rotate(CW_ROTATION, 6);
-    TEST_ASSERT_EQUAL(12 + 6 * 5, sm.get_target_time());
-    rotate(CW_ROTATION, 6);
-    TEST_ASSERT_EQUAL(42 + 6 * 10, sm.get_target_time());
-    rotate(CW_ROTATION, 6);
-    TEST_ASSERT_EQUAL(102 + 6 * 30, sm.get_target_time());
+    rotate(CW_ROTATION, 30, ROTATION_MOMENTUM_PER_DETENT + 10);
+    TEST_ASSERT_EQUAL(60 + 18 * 10, sm.get_target_time());
+}
+
+void test_brisk_rotation_accelerates_gradually(void)
+{
+    sm.set_state(SET_TIME);
+    rotate(CW_ROTATION, 9);
+    TEST_ASSERT_EQUAL(9 * 5, sm.get_target_time());
     rotate(CW_ROTATION, 1);
-    TEST_ASSERT_EQUAL(282 + 60, sm.get_target_time());
+    TEST_ASSERT_EQUAL(45 + 2 * 5, sm.get_target_time());
 }
 
-void test_when_rotating_ccw_continuously_the_steps_accelerate(void)
+void test_acceleration_is_capped(void)
 {
     sm.set_state(SET_TIME);
-    sm.timer.original_time = 1000;
-    rotate(CCW_ROTATION, 13);
-    TEST_ASSERT_EQUAL(1000 - 12 - 5, sm.get_target_time());
+    sm.timer.original_time = 60;
+    set_full_momentum(true);
+    rotate(CW_ROTATION, 2);
+    TEST_ASSERT_EQUAL(60 + 2 * ROTATION_MAX_MULTIPLIER * 10, sm.get_target_time());
 }
 
-void test_rotation_keeps_accelerating_when_pausing_up_to_the_timeout(void)
+void test_a_short_pause_keeps_some_momentum(void)
 {
     sm.set_state(SET_TIME);
-    rotate(CW_ROTATION, 13, ROTATION_ACCELERATION_TIMEOUT);
-    TEST_ASSERT_EQUAL(12 + 5, sm.get_target_time());
+    set_full_momentum(true);
+    rotate(CW_ROTATION, 1, 700);
+    TEST_ASSERT_EQUAL(2 * 5, sm.get_target_time());
 }
 
-void test_pausing_the_rotation_resets_the_acceleration(void)
+void test_a_long_pause_loses_the_momentum(void)
 {
     sm.set_state(SET_TIME);
-    rotate(CW_ROTATION, 12);
-    rotate(CW_ROTATION, 1, ROTATION_ACCELERATION_TIMEOUT + 1);
-    TEST_ASSERT_EQUAL(13, sm.get_target_time());
+    set_full_momentum(true);
+    rotate(CW_ROTATION, 1, 1600);
+    TEST_ASSERT_EQUAL(5, sm.get_target_time());
 }
 
 void test_changing_direction_resets_the_acceleration(void)
 {
     sm.set_state(SET_TIME);
-    rotate(CW_ROTATION, 24);
-    TEST_ASSERT_EQUAL(102, sm.get_target_time());
+    sm.timer.original_time = 100;
+    set_full_momentum(true);
     rotate(CCW_ROTATION, 1);
-    TEST_ASSERT_EQUAL(101, sm.get_target_time());
+    TEST_ASSERT_EQUAL(90, sm.get_target_time());
 }
 
-void test_fast_rotation_accelerates_once_the_acceleration_is_faster(void)
+void test_accelerated_rotation_stops_at_10_minute_marks(void)
 {
     sm.set_state(SET_TIME);
-    rotate(CW_ROTATION_FAST, 18);
-    TEST_ASSERT_EQUAL(18 * 5, sm.get_target_time());
-    rotate(CW_ROTATION_FAST, 1);
-    TEST_ASSERT_EQUAL(90 + 10, sm.get_target_time());
+    sm.timer.original_time = 590;
+    set_full_momentum(true);
+    rotate(CW_ROTATION, 1);
+    TEST_ASSERT_EQUAL(600, sm.get_target_time());
+    rotate(CW_ROTATION, 1);
+    TEST_ASSERT_EQUAL(660, sm.get_target_time());
 }
 
-void test_when_above_an_hour_accelerated_steps_are_at_most_10_minutes(void)
+void test_accelerated_rotation_stops_at_the_hour_going_up(void)
 {
     sm.set_state(SET_TIME);
-    sm.timer.original_time = 3600;
-    rotate(CW_ROTATION, 18);
-    TEST_ASSERT_EQUAL(3600 + 12 * 60 + 6 * 300, sm.get_target_time());
-    rotate(CW_ROTATION, 13);
-    TEST_ASSERT_EQUAL(6120 + 13 * 600, sm.get_target_time());
+    sm.timer.original_time = 3540;
+    set_full_momentum(true);
+    rotate(CW_ROTATION, 1);
+    TEST_ASSERT_EQUAL(3600, sm.get_target_time());
+    rotate(CW_ROTATION, 1);
+    TEST_ASSERT_EQUAL(3900, sm.get_target_time());
 }
 
-void test_when_running_rotating_continuously_accelerates(void)
+void test_accelerated_rotation_stops_at_the_hour_going_down(void)
+{
+    sm.set_state(SET_TIME);
+    sm.timer.original_time = 4200;
+    set_full_momentum(false);
+    rotate(CCW_ROTATION, 1);
+    TEST_ASSERT_EQUAL(3600, sm.get_target_time());
+    rotate(CCW_ROTATION, 1);
+    TEST_ASSERT_EQUAL(3540, sm.get_target_time());
+}
+
+void test_when_running_rotation_snaps_the_time_left(void)
 {
     sm.timer.original_time = 10;
     sm.handle_event(SINGLE_PRESS);
-    rotate(CW_ROTATION, 13);
-    TEST_ASSERT_EQUAL(10 + 12 + 5, sm.get_time_left());
+    for (uint8_t i = 0; i < 3; i++)
+        sm.handle_event(SECOND_TICK);
+    sm.handle_event(CW_ROTATION);
+    TEST_ASSERT_EQUAL(10, sm.get_time_left());
+    sm.handle_event(CW_ROTATION);
+    TEST_ASSERT_EQUAL(15, sm.get_time_left());
 }
 
 void test_when_running_it_counts_down_until_time_has_passed(void)
@@ -449,19 +488,21 @@ int main()
     RUN_TEST(test_initialize_as_idle);
     RUN_TEST(test_when_in_set_time_increment_timer_on_cw_rotation);
     RUN_TEST(test_when_in_set_time_decrement_timer_on_ccw_rotation);
-    RUN_TEST(test_when_in_set_time_change_timer_more_on_fast_rotation);
-    RUN_TEST(test_when_in_set_time_and_above_an_hour_change_timer_in_minutes);
-    RUN_TEST(test_when_in_set_time_and_above_an_hour_change_timer_in_5_minutes_on_fast_rotation);
+    RUN_TEST(test_the_fast_rotation_flag_doesnt_change_the_step);
+    RUN_TEST(test_the_step_size_depends_on_the_time);
+    RUN_TEST(test_rotation_snaps_to_the_grid);
     RUN_TEST(test_when_in_set_time_timer_doesnt_overflow);
     RUN_TEST(test_when_in_set_time_timer_doesnt_underflow);
-    RUN_TEST(test_when_rotating_continuously_the_steps_accelerate);
-    RUN_TEST(test_when_rotating_ccw_continuously_the_steps_accelerate);
-    RUN_TEST(test_rotation_keeps_accelerating_when_pausing_up_to_the_timeout);
-    RUN_TEST(test_pausing_the_rotation_resets_the_acceleration);
+    RUN_TEST(test_slow_rotation_never_accelerates);
+    RUN_TEST(test_brisk_rotation_accelerates_gradually);
+    RUN_TEST(test_acceleration_is_capped);
+    RUN_TEST(test_a_short_pause_keeps_some_momentum);
+    RUN_TEST(test_a_long_pause_loses_the_momentum);
     RUN_TEST(test_changing_direction_resets_the_acceleration);
-    RUN_TEST(test_fast_rotation_accelerates_once_the_acceleration_is_faster);
-    RUN_TEST(test_when_above_an_hour_accelerated_steps_are_at_most_10_minutes);
-    RUN_TEST(test_when_running_rotating_continuously_accelerates);
+    RUN_TEST(test_accelerated_rotation_stops_at_10_minute_marks);
+    RUN_TEST(test_accelerated_rotation_stops_at_the_hour_going_up);
+    RUN_TEST(test_accelerated_rotation_stops_at_the_hour_going_down);
+    RUN_TEST(test_when_running_rotation_snaps_the_time_left);
     RUN_TEST(test_when_running_it_counts_down_until_time_has_passed);
     RUN_TEST(test_ringing_exits_after_5_minutes);
     RUN_TEST(test_ringing_timeout_counts_from_when_ringing_started);

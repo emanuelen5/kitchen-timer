@@ -39,7 +39,7 @@ void state_machine_t::init(TimerTransitionQueue *transitions, uint8_t timer_inde
     this->timer_index = timer_index;
     this->state = SET_TIME;
     this->seconds_in_state = 0;
-    this->consecutive_rotations = 0;
+    this->rotation_momentum = 0;
     this->timer.reset();
     this->is_stopwatch = false;
 }
@@ -70,21 +70,6 @@ typedef enum
     none,
 } rotation_dir_t;
 
-typedef enum
-{
-    slow,
-    fast,
-} rotation_speed_t;
-
-static rotation_speed_t event_speed(event_t event)
-{
-    if (event == CW_ROTATION_FAST || event == CCW_ROTATION_FAST)
-    {
-        return fast;
-    }
-    return slow;
-}
-
 static rotation_dir_t event_to_rot_dir(event_t event)
 {
     if (event == CW_ROTATION || event == CW_ROTATION_FAST)
@@ -101,49 +86,37 @@ static rotation_dir_t event_to_rot_dir(event_t event)
     }
 }
 
-// Like the iPod click wheel: the longer the knob is turned in the same
-// direction without pausing, the bigger the steps get. The first half turn
-// (12 steps) is kept at full precision.
-static uint8_t acceleration_multiplier(uint8_t consecutive_rotations)
+// Grid step for values in [t, t + step)
+static uint16_t grid_step(uint16_t t)
 {
-    if (consecutive_rotations > 30)
-        return 60;
-    if (consecutive_rotations > 24)
-        return 30;
-    if (consecutive_rotations > 18)
-        return 10;
-    if (consecutive_rotations > 12)
+    if (t < 60)
         return 5;
-    return 1;
+    if (t < 10 * 60)
+        return 10;
+    if (t < 3600)
+        return 60;
+    if (t < 3 * 3600)
+        return 5 * 60;
+    return 15 * 60;
 }
 
-static int16_t get_step_size(uint16_t original_time, rotation_dir_t dir, rotation_speed_t speed, uint8_t consecutive_rotations)
+// Accelerated rotation stops at these so that round times are easy to hit
+static bool is_landmark(uint16_t t)
 {
-    const int16_t base_step = (original_time >= 3600) ? 60 : 1;
+    return t % (t <= 3600 ? 10 * 60 : 3600) == 0;
+}
 
-    const uint8_t fast_multiplier = 5;
-    uint8_t multiplier = acceleration_multiplier(consecutive_rotations);
-    if (speed == fast && multiplier < fast_multiplier)
+static uint16_t next_grid_value(uint16_t t, rotation_dir_t dir)
+{
+    if (dir == cw)
     {
-        multiplier = fast_multiplier;
+        uint32_t next = (uint32_t)t - t % grid_step(t) + grid_step(t);
+        return next > state_machine::max_time ? state_machine::max_time : next;
     }
-
-    const int16_t max_step = 10 * 60;
-    int16_t step_size = base_step * multiplier;
-    if (step_size > max_step)
-    {
-        step_size = max_step;
-    }
-
-    switch (dir)
-    {
-    case cw:
-        return step_size;
-    case ccw:
-        return -step_size;
-    default:
+    if (t == 0)
         return 0;
-    }
+    t--;
+    return t - t % grid_step(t);
 }
 
 void state_machine_t::adjust_target_time(event_t rotation_event)
@@ -151,24 +124,38 @@ void state_machine_t::adjust_target_time(event_t rotation_event)
     const rotation_dir_t dir = event_to_rot_dir(rotation_event);
     const bool is_cw = dir == cw;
     const uint16_t now = millis();
+    const uint16_t since_last = now - this->millis_of_last_rotation;
 
-    const bool is_continued_rotation = this->consecutive_rotations > 0 &&
-                                       is_cw == this->last_rotation_was_cw &&
-                                       (uint16_t)(now - this->millis_of_last_rotation) <= ROTATION_ACCELERATION_TIMEOUT;
-    if (!is_continued_rotation)
+    if (is_cw != this->last_rotation_was_cw || since_last >= this->rotation_momentum)
     {
-        this->consecutive_rotations = 0;
+        this->rotation_momentum = 0;
     }
-    // Saturate instead of wrapping around to no acceleration
-    if (this->consecutive_rotations < 255)
+    else
     {
-        this->consecutive_rotations++;
+        this->rotation_momentum -= since_last;
+    }
+    const uint16_t max_momentum = (ROTATION_MAX_MULTIPLIER - 1) * ROTATION_MOMENTUM_PER_LEVEL;
+    this->rotation_momentum += ROTATION_MOMENTUM_PER_DETENT;
+    if (this->rotation_momentum > max_momentum)
+    {
+        this->rotation_momentum = max_momentum;
     }
     this->last_rotation_was_cw = is_cw;
     this->millis_of_last_rotation = now;
 
-    const int32_t step_size = get_step_size(this->timer.original_time, dir, event_speed(rotation_event), this->consecutive_rotations);
-    this->timer.add_to_target_time(step_size);
+    const uint8_t multiplier = 1 + this->rotation_momentum / ROTATION_MOMENTUM_PER_LEVEL;
+    const uint16_t old_value = this->timer.get_time_left();
+    uint16_t value = old_value;
+    for (uint8_t i = 0; i < multiplier; i++)
+    {
+        value = next_grid_value(value, dir);
+        if (multiplier > 1 && is_landmark(value))
+        {
+            this->rotation_momentum = 0;
+            break;
+        }
+    }
+    this->timer.add_to_target_time((int32_t)value - old_value);
 }
 
 void state_machine_t::handle_event(event_t event)

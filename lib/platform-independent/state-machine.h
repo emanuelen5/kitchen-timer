@@ -43,7 +43,7 @@ struct state_machine_t
     bool showing_ringing_display_label;
     uint16_t millis_of_ringing_display_change;
     uint16_t millis_of_last_rotation;
-    uint8_t consecutive_rotations;
+    uint16_t rotation_momentum;
     bool last_rotation_was_cw;
 
     void init(TimerTransitionQueue *transitions = nullptr, uint8_t timer_index = 0);
