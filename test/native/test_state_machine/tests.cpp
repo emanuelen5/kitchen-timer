@@ -44,6 +44,16 @@ void test_when_in_set_time_decrement_timer_on_ccw_rotation(void)
     TEST_ASSERT_EQUAL(0, sm.get_target_time());
 }
 
+void test_long_press_resets_time_being_set(void)
+{
+    sm.handle_event(CW_ROTATION);
+    TEST_ASSERT_EQUAL(5, sm.get_target_time());
+    sm.handle_event(LONG_PRESS);
+    TEST_ASSERT_EQUAL(SET_TIME, sm.get_state());
+    TEST_ASSERT_EQUAL(0, sm.get_target_time());
+    TEST_ASSERT_TRUE(sm.is_idle());
+}
+
 void test_the_fast_rotation_flag_doesnt_change_the_step(void)
 {
     sm.set_state(SET_TIME);
@@ -488,6 +498,7 @@ int main()
     RUN_TEST(test_initialize_as_idle);
     RUN_TEST(test_when_in_set_time_increment_timer_on_cw_rotation);
     RUN_TEST(test_when_in_set_time_decrement_timer_on_ccw_rotation);
+    RUN_TEST(test_long_press_resets_time_being_set);
     RUN_TEST(test_the_fast_rotation_flag_doesnt_change_the_step);
     RUN_TEST(test_the_step_size_depends_on_the_time);
     RUN_TEST(test_rotation_snaps_to_the_grid);

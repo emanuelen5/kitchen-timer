@@ -183,10 +183,7 @@ void state_machine_t::handle_event(event_t event)
             break;
 
         case LONG_PRESS:
-            if(this->timer.original_time == 0)
-            {
-                this->reset();
-            }
+            this->reset();
             break;
 
         default:
