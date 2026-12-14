@@ -339,6 +339,22 @@ static void open_timer_while_stopwatch_runs(void)
     TEST_ASSERT_EQUAL(1, app.current_active_sm);
 }
 
+void test_sleep_resets_selected_timer_and_view(void)
+{
+    app.state_machines[0].timer.original_time = 10;
+    app.handle_event(DOUBLE_PRESS);
+    TEST_ASSERT_EQUAL(1, app.current_active_sm);
+    app.handle_event(DOUBLE_PRESS);
+    TEST_ASSERT_EQUAL(SETTINGS_MENU_VIEW, app.current_view);
+    fall_asleep();
+    TEST_ASSERT_EQUAL(0, app.current_active_sm);
+    TEST_ASSERT_EQUAL(ACTIVE_TIMER_VIEW, app.current_view);
+    TEST_ASSERT_EQUAL(10, active_sm()->timer.original_time);
+    app.handle_event(SINGLE_PRESS);
+    TEST_ASSERT_EQUAL(0, app.current_active_sm);
+    TEST_ASSERT_EQUAL(SET_TIME, active_sm()->state);
+}
+
 void test_idle_selection_returns_to_running_timer_after_ten_seconds(void)
 {
     open_timer_while_stopwatch_runs();
@@ -433,6 +449,7 @@ int main()
     RUN_TEST(test_ringing_timer_expires_as_another_timer_starts_ringing);
     RUN_TEST(test_repeated_inputs_drain_transition_queue);
 
+    RUN_TEST(test_sleep_resets_selected_timer_and_view);
     RUN_TEST(test_idle_selection_returns_to_running_timer_after_ten_seconds);
     RUN_TEST(test_interaction_restarts_inactive_selection_timeout);
     RUN_TEST(test_paused_selection_resets_and_returns_to_running_timer);

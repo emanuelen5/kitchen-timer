@@ -516,6 +516,13 @@ void application_t::handle_event(event_t event)
             this->power_save.handle_event(PowerSaveEvent::nothing_running_last_second);
         else
             this->power_save.handle_event(PowerSaveEvent::no_activity_last_second);
+
+        if (this->power_save.is_asleep())
+        {
+            this->current_active_sm = 0;
+            this->current_view = ACTIVE_TIMER_VIEW;
+            this->inactive_selection_seconds = 0;
+        }
     }
     else
     {
