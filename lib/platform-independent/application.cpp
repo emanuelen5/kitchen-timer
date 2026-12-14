@@ -489,21 +489,26 @@ void application_t::handle_event(event_t event)
     if (event == SECOND_TICK)
     {
         this->pass_event_to_all_state_machines(event);
+        uint8_t fallback_timer = MAX_TIMERS;
+        for (uint8_t index = 0; index < MAX_TIMERS; index++)
+        {
+            if (this->state_machines[index].state == RUNNING)
+            {
+                fallback_timer = index;
+                break;
+            }
+            if (active_sm->is_idle() && fallback_timer == MAX_TIMERS &&
+                this->state_machines[index].timer.original_time != 0)
+                fallback_timer = index;
+        }
         if (this->current_view == ACTIVE_TIMER_VIEW &&
             active_sm->state != RUNNING && active_sm->state != RINGING &&
-            this->any_timer_has_state(RUNNING) && !this->any_timer_has_state(RINGING))
+            fallback_timer < MAX_TIMERS && !this->any_timer_has_state(RINGING))
         {
             if (++this->inactive_selection_seconds >= 10)
             {
                 active_sm->reset();
-                for (uint8_t index = 0; index < MAX_TIMERS; index++)
-                {
-                    if (this->state_machines[index].state == RUNNING)
-                    {
-                        this->current_active_sm = index;
-                        break;
-                    }
-                }
+                this->current_active_sm = fallback_timer;
                 this->inactive_selection_seconds = 0;
             }
         }

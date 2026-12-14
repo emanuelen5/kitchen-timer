@@ -402,6 +402,49 @@ void test_inactive_selection_is_kept_without_a_running_timer(void)
     TEST_ASSERT_EQUAL(5, active_sm()->timer.original_time);
 }
 
+void test_zero_selection_returns_to_nonzero_timer_after_ten_seconds(void)
+{
+    app.state_machines[0].timer.original_time = 10;
+    app.handle_event(DOUBLE_PRESS);
+    tick_seconds(9);
+    TEST_ASSERT_EQUAL(1, app.current_active_sm);
+    tick_seconds(1);
+    TEST_ASSERT_EQUAL(0, app.current_active_sm);
+    TEST_ASSERT_EQUAL(10, active_sm()->timer.original_time);
+    TEST_ASSERT_EQUAL(SET_TIME, active_sm()->state);
+}
+
+void test_zero_selection_returns_to_paused_nonzero_timer(void)
+{
+    app.state_machines[0].timer.original_time = 10;
+    app.handle_event(SINGLE_PRESS);
+    app.handle_event(SINGLE_PRESS);
+    app.handle_event(DOUBLE_PRESS);
+    tick_seconds(10);
+    TEST_ASSERT_EQUAL(0, app.current_active_sm);
+    TEST_ASSERT_EQUAL(PAUSED, active_sm()->state);
+    TEST_ASSERT_EQUAL(10, active_sm()->timer.original_time);
+}
+
+void test_zero_selection_prefers_running_timer_over_nonzero_timer(void)
+{
+    app.state_machines[0].timer.original_time = 10;
+    app.state_machines[1].handle_event(SINGLE_PRESS);
+    app.current_active_sm = 2;
+    tick_seconds(10);
+    TEST_ASSERT_EQUAL(1, app.current_active_sm);
+    TEST_ASSERT_EQUAL(RUNNING, active_sm()->state);
+    TEST_ASSERT_EQUAL(10, app.state_machines[0].timer.original_time);
+}
+
+void test_zero_selection_is_kept_without_a_nonzero_timer(void)
+{
+    app.current_active_sm = 1;
+    tick_seconds(10);
+    TEST_ASSERT_EQUAL(1, app.current_active_sm);
+    TEST_ASSERT_TRUE(active_sm()->is_idle());
+}
+
 void test_running_selection_is_not_reset(void)
 {
     open_timer_while_stopwatch_runs();
@@ -454,6 +497,10 @@ int main()
     RUN_TEST(test_interaction_restarts_inactive_selection_timeout);
     RUN_TEST(test_paused_selection_resets_and_returns_to_running_timer);
     RUN_TEST(test_inactive_selection_is_kept_without_a_running_timer);
+    RUN_TEST(test_zero_selection_returns_to_nonzero_timer_after_ten_seconds);
+    RUN_TEST(test_zero_selection_returns_to_paused_nonzero_timer);
+    RUN_TEST(test_zero_selection_prefers_running_timer_over_nonzero_timer);
+    RUN_TEST(test_zero_selection_is_kept_without_a_nonzero_timer);
     RUN_TEST(test_running_selection_is_not_reset);
     RUN_TEST(test_inactive_selection_does_not_interrupt_settings);
 
