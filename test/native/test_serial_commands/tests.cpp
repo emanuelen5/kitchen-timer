@@ -39,8 +39,9 @@ unsigned long millis()
     static unsigned long t = 0;
     return t += 10;
 }
-void toneAC(unsigned long, unsigned char) {}
-void noToneAC() {}
+bool tone_is_scheduled(void) { return false; }
+void schedule_tone(uint16_t, uint16_t, uint8_t) {}
+void cancel_scheduled_tone(void) {}
 
 void application_t::init()
 {

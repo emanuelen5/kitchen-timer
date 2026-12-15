@@ -22,14 +22,14 @@ public:
 
 private:
     static constexpr uint8_t REPEAT_FOREVER = 255;
-    uint16_t tone_start_time;
     const Note *melody;
-    uint8_t note_index;
+    uint8_t note_index;   // The next note to schedule
+    uint16_t next_due_at; // millis() value when that note should start
+    bool reached_end;     // The silence after the last note is scheduled
     uint8_t volume;
     uint8_t repeats;
 
-    void play_current_note(void);
-    unsigned long get_frequency(Tone note);
+    void schedule_next_note(void);
 };
 
 #endif // LIB_RINGER_H

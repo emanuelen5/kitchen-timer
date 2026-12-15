@@ -18,12 +18,20 @@ void max72xx_set_intensity(uint8_t) {}
 void enter_deep_sleep(void) {}
 unsigned long last_tone_frequency = 0;
 uint16_t tone_count = 0;
-void toneAC(unsigned long frequency, uint8_t)
+// Nothing plays the scheduled tone here, so it stays scheduled and the buzzer
+// doesn't move on to the next note
+bool a_tone_is_scheduled = false;
+bool tone_is_scheduled(void) { return a_tone_is_scheduled; }
+void schedule_tone(uint16_t, uint16_t frequency, uint8_t)
 {
-    last_tone_frequency = frequency;
-    tone_count++;
+    a_tone_is_scheduled = true;
+    if (frequency != NotePause)
+    {
+        last_tone_frequency = frequency;
+        tone_count++;
+    }
 }
-void noToneAC() {}
+void cancel_scheduled_tone(void) { a_tone_is_scheduled = false; }
 void save_byte_setting(uint8_t, eeprom_address) {}
 void load_byte_setting(uint8_t *setting, eeprom_address) { *setting = 0; }
 void minimize_battery_voltage_jitter(void) {}
@@ -42,6 +50,7 @@ void setUp(void)
     app.init();
     last_tone_frequency = 0;
     tone_count = 0;
+    a_tone_is_scheduled = false;
 }
 
 void tearDown(void)

@@ -1,0 +1,258 @@
+#include <unity.h>
+#include <vector>
+#include "buzzer.h"
+#include "melody.h"
+
+// Test doubles for the platform: a one-tone mailbox, played by tick() the
+// same way as the 1 ms timer interrupt does on the ATmega328
+struct PlayedTone
+{
+    uint16_t at;
+    uint16_t frequency;
+    uint8_t volume;
+};
+
+static uint16_t now_ms;
+static bool scheduled;
+static PlayedTone scheduled_tone;
+static std::vector<PlayedTone> played;
+static uint16_t cancel_count;
+
+uint16_t millis(void) { return now_ms; }
+bool tone_is_scheduled(void) { return scheduled; }
+void schedule_tone(uint16_t due_at, uint16_t frequency, uint8_t volume)
+{
+    scheduled_tone = {due_at, frequency, volume};
+    scheduled = true;
+}
+void cancel_scheduled_tone(void)
+{
+    scheduled = false;
+    cancel_count++;
+}
+
+static void tick(void)
+{
+    now_ms++;
+    const bool tone_is_due = (int16_t)(now_ms - scheduled_tone.at) >= 0;
+    if (tone_is_due && scheduled)
+    {
+        played.push_back({now_ms, scheduled_tone.frequency, scheduled_tone.volume});
+        scheduled = false;
+    }
+}
+
+// A main loop that only gets to service the buzzer every `loop_period_ms`
+static void run_for(Buzzer &buzzer, uint16_t ms, uint16_t loop_period_ms = 1)
+{
+    for (uint16_t i = 1; i <= ms; i++)
+    {
+        tick();
+        if (i % loop_period_ms == 0)
+            buzzer.service();
+    }
+}
+
+static void assert_played(const std::vector<PlayedTone> &expected)
+{
+    TEST_ASSERT_EQUAL_MESSAGE(expected.size(), played.size(), "Number of played tones");
+    for (size_t i = 0; i < expected.size(); i++)
+    {
+        TEST_ASSERT_EQUAL_UINT16_MESSAGE(expected[i].at, played[i].at, "Start time");
+        TEST_ASSERT_EQUAL_UINT16_MESSAGE(expected[i].frequency, played[i].frequency, "Frequency");
+    }
+}
+
+const uint16_t beat = Buzzer::beat_ms;
+const Note three_notes[] = {
+    {NoteC6, 1},
+    {NotePause, 2},
+    {NoteE6, 3},
+    end_of_melody,
+};
+const uint16_t three_notes_ms = 6 * beat;
+
+const Note one_note[] = {
+    {NoteA5, 1},
+    end_of_melody,
+};
+
+const uint16_t start = 1000;
+// Started on the tick after start_melody(), then back to back
+const std::vector<PlayedTone> three_notes_played = {
+    {start + 1, NoteC6, 0},
+    {start + 1 + beat, NotePause, 0},
+    {start + 1 + 3 * beat, NoteE6, 0},
+    {start + 1 + three_notes_ms, NotePause, 0},
+};
+
+void setUp(void)
+{
+    now_ms = start;
+    scheduled = false;
+    scheduled_tone = {};
+    played.clear();
+    cancel_count = 0;
+}
+
+void tearDown(void) {}
+
+void test_notes_start_on_schedule(void)
+{
+    Buzzer buzzer;
+    buzzer.start_melody(three_notes, 0);
+    run_for(buzzer, three_notes_ms + 100);
+
+    assert_played(three_notes_played);
+}
+
+void test_notes_keep_their_timing_when_the_main_loop_is_slow(void)
+{
+    Buzzer buzzer;
+    buzzer.start_melody(three_notes, 0);
+    // As long as each note is scheduled before the previous one ends
+    run_for(buzzer, three_notes_ms + 100, beat - 10);
+
+    assert_played(three_notes_played);
+}
+
+void test_a_very_late_main_loop_only_delays_that_note(void)
+{
+    Buzzer buzzer;
+    buzzer.start_melody(three_notes, 0);
+    const uint16_t stall_ms = beat + 20;
+    run_for(buzzer, stall_ms, stall_ms); // Services once, at the very end
+    run_for(buzzer, three_notes_ms);
+
+    assert_played({
+        {start + 1, NoteC6, 0},
+        {start + stall_ms + 1, NotePause, 0}, // On the tick after it was scheduled
+        {start + 1 + 3 * beat, NoteE6, 0},        // Back on schedule
+        {start + 1 + three_notes_ms, NotePause, 0},
+    });
+}
+
+void test_finishes_when_the_last_note_ends(void)
+{
+    Buzzer buzzer;
+    buzzer.start_melody(three_notes, 0);
+    run_for(buzzer, three_notes_ms);
+    TEST_ASSERT_FALSE(buzzer.is_finished());
+
+    run_for(buzzer, 1);
+    TEST_ASSERT_TRUE(buzzer.is_finished());
+}
+
+void test_repeats_continue_without_a_gap(void)
+{
+    Buzzer buzzer;
+    buzzer.start_melody(three_notes, 1);
+    run_for(buzzer, 2 * three_notes_ms);
+    TEST_ASSERT_FALSE(buzzer.is_finished());
+    run_for(buzzer, 100);
+    TEST_ASSERT_TRUE(buzzer.is_finished());
+
+    const uint16_t second = start + three_notes_ms;
+    assert_played({
+        {start + 1, NoteC6, 0},
+        {start + 1 + beat, NotePause, 0},
+        {start + 1 + 3 * beat, NoteE6, 0},
+        {second + 1, NoteC6, 0},
+        {second + 1 + beat, NotePause, 0},
+        {second + 1 + 3 * beat, NoteE6, 0},
+        {second + 1 + three_notes_ms, NotePause, 0},
+    });
+}
+
+void test_repeating_forever_keeps_the_rhythm(void)
+{
+    // A beep of 8 beats, then a pause of 8 beats
+    const uint16_t half_period = 8 * beat;
+    Buzzer buzzer;
+    buzzer.start_melody(beep); // Repeats forever by default
+    run_for(buzzer, 40 * half_period, 30);
+
+    TEST_ASSERT_FALSE(buzzer.is_finished());
+    TEST_ASSERT_EQUAL(40, played.size());
+    for (uint16_t i = 0; i < played.size(); i++)
+    {
+        TEST_ASSERT_EQUAL_UINT16(start + 1 + i * half_period, played[i].at);
+        TEST_ASSERT_EQUAL_UINT16(i % 2 == 0 ? NoteC8 : NotePause, played[i].frequency);
+    }
+}
+
+void test_stop_cancels_the_scheduled_tone(void)
+{
+    Buzzer buzzer;
+    buzzer.start_melody(three_notes, 0);
+    run_for(buzzer, 10);
+    TEST_ASSERT_TRUE(tone_is_scheduled());
+
+    buzzer.stop();
+    TEST_ASSERT_EQUAL(1, cancel_count);
+    TEST_ASSERT_TRUE(buzzer.is_finished());
+
+    run_for(buzzer, three_notes_ms);
+    TEST_ASSERT_EQUAL(1, played.size());
+}
+
+void test_starting_a_melody_replaces_the_scheduled_tone(void)
+{
+    Buzzer buzzer;
+    buzzer.start_melody(three_notes, 0);
+    run_for(buzzer, 10);
+    buzzer.start_melody(one_note, 0);
+    run_for(buzzer, 2 * beat);
+
+    assert_played({
+        {start + 1, NoteC6, 0},
+        {start + 10 + 1, NoteA5, 0},
+        {start + 10 + 1 + beat, NotePause, 0},
+    });
+}
+
+void test_keeps_the_timing_when_millis_wraps_around(void)
+{
+    now_ms = 65500;
+    Buzzer buzzer;
+    buzzer.start_melody(three_notes, 0);
+    run_for(buzzer, three_notes_ms + 100, 25);
+
+    assert_played({
+        {(uint16_t)(65500 + 1), NoteC6, 0},
+        {(uint16_t)(65500 + 1 + beat), NotePause, 0},
+        {(uint16_t)(65500 + 1 + 3 * beat), NoteE6, 0},
+        {(uint16_t)(65500 + 1 + three_notes_ms), NotePause, 0},
+    });
+}
+
+void test_volume_is_passed_on(void)
+{
+    Buzzer buzzer;
+    buzzer.set_volume(3);
+    buzzer.start_melody(one_note, 0);
+    run_for(buzzer, 1);
+
+    TEST_ASSERT_EQUAL(1, played.size());
+    TEST_ASSERT_EQUAL_UINT8(3, played[0].volume);
+}
+
+int main()
+{
+    UNITY_BEGIN();
+
+    RUN_TEST(test_notes_start_on_schedule);
+    RUN_TEST(test_notes_keep_their_timing_when_the_main_loop_is_slow);
+    RUN_TEST(test_a_very_late_main_loop_only_delays_that_note);
+    RUN_TEST(test_finishes_when_the_last_note_ends);
+    RUN_TEST(test_repeats_continue_without_a_gap);
+    RUN_TEST(test_repeating_forever_keeps_the_rhythm);
+    RUN_TEST(test_stop_cancels_the_scheduled_tone);
+    RUN_TEST(test_starting_a_melody_replaces_the_scheduled_tone);
+    RUN_TEST(test_keeps_the_timing_when_millis_wraps_around);
+    RUN_TEST(test_volume_is_passed_on);
+
+    UNITY_END();
+
+    return 0;
+}

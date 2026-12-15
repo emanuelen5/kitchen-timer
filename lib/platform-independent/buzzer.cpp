@@ -1,15 +1,23 @@
 #include "buzzer.h"
 #include "melody.h"
 
-// Included here to avoid linker issues on desktop builds
-void noToneAC();
-void toneAC(unsigned long, uint8_t);
+// Provided by the platform (scheduled_tone.h on the ATmega328). Declared here
+// to avoid linker issues on desktop builds.
+//
+// The platform holds one scheduled tone and starts it by itself when it is
+// due, so the main loop only has to schedule the next note some time during
+// the current one.
+bool tone_is_scheduled(void);
+void schedule_tone(uint16_t due_at, uint16_t frequency, uint8_t volume);
+void cancel_scheduled_tone(void);
 uint16_t millis(void);
 
-Buzzer::Buzzer() : tone_start_time(0),
-                   melody(nullptr),
+Buzzer::Buzzer() : melody(nullptr),
                    note_index(0),
-                   volume(max_volume)
+                   next_due_at(0),
+                   reached_end(false),
+                   volume(max_volume),
+                   repeats(0)
 {
 }
 
@@ -20,58 +28,58 @@ void Buzzer::start_melody(MelodyType melody, uint8_t repeats)
 
 void Buzzer::start_melody(const Note *melody, uint8_t repeats)
 {
-    this->tone_start_time = millis();
-    this->note_index = 0;
     this->melody = melody;
     this->repeats = repeats;
-    play_current_note();
+    this->note_index = 0;
+    this->reached_end = false;
+    // As soon as possible. Working out the tone's settings can take past the
+    // next tick, in which case the first note starts a millisecond or two
+    // late and is that much shorter; the notes after it are on schedule.
+    this->next_due_at = millis() + 1;
+    // Replaces any tone that is still scheduled from before
+    this->schedule_next_note();
 }
 
 void Buzzer::service(void)
 {
-    if (melody == nullptr)
+    const bool is_playing = this->melody != nullptr && !this->reached_end;
+    if (!is_playing || tone_is_scheduled())
         return;
 
-    Note note = read_note(this->melody, this->note_index);
-    if (is_end_of_melody(&note))
-    {
-        return;
-    }
-
-    uint16_t current_time = millis();
-    if (current_time - this->tone_start_time >= (beat_ms * note.beats))
-    {
-        this->tone_start_time += beat_ms * note.beats;
-        this->note_index++;
-        play_current_note();
-    }
+    this->schedule_next_note();
 }
 
-void Buzzer::play_current_note(void)
+void Buzzer::schedule_next_note(void)
 {
     Note note = read_note(this->melody, this->note_index);
-    if (is_end_of_melody(&note) && repeats > 0)
+
+    const bool should_repeat = is_end_of_melody(&note) && this->repeats > 0;
+    if (should_repeat)
     {
-        if (repeats == REPEAT_FOREVER) {
-            this->start_melody(this->melody, REPEAT_FOREVER);
-        } else {
-            this->start_melody(this->melody, this->repeats - 1);
-        }
+        if (this->repeats != REPEAT_FOREVER)
+            this->repeats--;
+        // Continues from the end of the last round, so the rhythm keeps going
+        this->note_index = 0;
+        note = read_note(this->melody, this->note_index);
     }
-    else if (note.pitch == NotePause)
+
+    if (is_end_of_melody(&note))
     {
-        noToneAC();
+        // Silence when the last note ends
+        this->reached_end = true;
+        schedule_tone(this->next_due_at, NotePause, this->volume);
+        return;
     }
-    else
-    {
-        toneAC(note.pitch, this->volume);
-    }
+
+    schedule_tone(this->next_due_at, note.pitch, this->volume);
+    this->next_due_at += beat_ms * note.beats;
+    this->note_index++;
 }
 
 void Buzzer::stop(void)
 {
     this->melody = nullptr;
-    noToneAC();
+    cancel_scheduled_tone();
 }
 
 void Buzzer::set_volume(uint8_t volume)
@@ -88,11 +96,8 @@ bool Buzzer::is_finished(void)
     if (this->melody == nullptr)
         return true;
 
-    if (this->repeats != 0)
-        return false;
-
-    const Note note = read_note(this->melody, this->note_index);
-    return is_end_of_melody(&note);
+    // Finished once the silence after the last note has started
+    return this->reached_end && !tone_is_scheduled();
 }
 
 uint8_t Buzzer::get_volume(void)
