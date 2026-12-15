@@ -305,13 +305,16 @@ def to_json(source):
 
 
 def normalize(notes):
-    """Drop empty entries, merge adjacent pauses and split entries over MAX_BEATS."""
+    """Drop empty entries, merge adjacent entries of the same tone and split entries over MAX_BEATS.
+
+    Two touching notes of the same tone sound like one long note on the buzzer.
+    """
     merged = []
     for tone, beats in notes:
         if beats == 0:
             continue
-        if tone == PAUSE and merged and merged[-1][0] == PAUSE:
-            merged[-1] = (PAUSE, merged[-1][1] + beats)
+        if merged and merged[-1][0] == tone:
+            merged[-1] = (tone, merged[-1][1] + beats)
         else:
             merged.append((tone, beats))
     result = []

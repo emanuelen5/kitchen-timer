@@ -123,6 +123,7 @@ input, select {
   padding: 3px 6px;
 }
 input[type="number"] { width: 64px; }
+#scaleFactor { width: 52px; }
 input.invalid { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, var(--panel-2)); }
 input[type="range"] { padding: 0; width: 80px; accent-color: var(--accent); }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
@@ -295,8 +296,9 @@ dialog p { color: var(--muted); margin: 10px 0 0; }
         <button id="play" title="Play from the cursor (Space)">▶ Play</button>
         <button id="loop" aria-pressed="false" title="Repeat, like the alarm does">Loop</button>
       </span>
-      <label class="field" title="Length of a new note (keys 1–5 choose 1, 2, 4, 8 or 16)">Note
-        <select id="drawLen"></select>
+      <label class="field" title="Length of new notes in beats. With notes selected, it also sets their length. Keys 1–5 pick 1, 2, 4, 8 or 16.">Note
+        <input type="number" id="drawLen" min="1" step="1" list="commonLengths">
+        <datalist id="commonLengths"></datalist>
       </label>
       <label class="field" title="Snap notes to this many beats">Snap
         <select id="snap"><option>1</option><option>2</option><option>3</option><option>4</option><option>6</option><option>8</option></select>
@@ -330,6 +332,12 @@ dialog p { color: var(--muted); margin: 10px 0 0; }
       <label class="field" title="Total length in beats. Time after the last note is a pause.">Length
         <input type="number" id="length" min="1" step="1"> beats
       </label>
+      <span class="cluster">
+        <label class="field" for="scaleFactor">Scale</label>
+        <input type="number" id="scaleFactor" min="2" step="1" value="2" title="Factor to scale every note and pause by">
+        <button id="scaleUp" title="Make every note and pause longer by the factor: slower">× Slower</button>
+        <button id="scaleDown">÷ Faster</button>
+      </span>
       <span class="cluster">
         <button id="moveUp" class="icon" title="Move up. The device saves the chosen melody by its position, so this changes which melody a saved setting picks.">↑</button>
         <button id="moveDown" class="icon" title="Move down. The device saves the chosen melody by its position, so this changes which melody a saved setting picks.">↓</button>
@@ -383,12 +391,16 @@ dialog p { color: var(--muted); margin: 10px 0 0; }
     <tr><td><kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>X</kbd> / <kbd>V</kbd></td><td>Copy / cut / paste at the cursor</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>D</kbd></td><td>Duplicate the selection after itself</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>A</kbd>, <kbd>Esc</kbd></td><td>Select all, select none</td></tr>
-    <tr><td><kbd>1</kbd>–<kbd>5</kbd></td><td>Note length 1, 2, 4, 8, 16 beats</td></tr>
+    <tr><td><kbd>1</kbd>–<kbd>5</kbd></td><td>Note length 1, 2, 4, 8 or 16 beats. With notes selected, it sets their length too; they stay where they are</td></tr>
+    <tr><td><kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>5</kbd></td><td>Set the length of the selected notes and move the later notes along</td></tr>
+    <tr><td>Note field</td><td>Any other length, for new notes and the selected ones</td></tr>
+    <tr><td>Scale</td><td>Make the melody slower (× factor) or faster (÷ factor, when every note and pause can be divided by it)</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></td><td>Undo, redo</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Save to melody.cpp and melody.h</td></tr>
     <tr><td><kbd>Ctrl</kbd>+wheel</td><td>Zoom</td></tr>
   </table>
   <p>Notes do not overlap: the buzzer plays one tone at a time, so a note placed over another cuts it.
+  Two touching notes of the same tone become one note, because the buzzer plays them as one.
   Melodies that you have not changed are kept exactly as written in melody.cpp.</p>
   <form method="dialog" style="text-align: right; margin-top: 14px"><button>Close</button></form>
 </dialog>
@@ -399,8 +411,9 @@ dialog p { color: var(--muted); margin: 10px 0 0; }
 const KEY_W = 52;
 const RULER_H = 26;
 const ROW_H = 14;
-const DRAW_LENGTHS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32];
+const COMMON_LENGTHS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32];
 const NUMBER_KEY_LENGTHS = { 1: 1, 2: 2, 3: 4, 4: 8, 5: 16 };
+const NUMBER_KEY = /^(?:Digit|Numpad)([1-5])$/;
 const IDENTIFIER = /^[A-Za-z_]\w*$/;
 
 const $ = (id) => document.getElementById(id);
@@ -445,7 +458,24 @@ function makeMelody(enumName, array, source, entries) {
     if (name !== PAUSE && beats > 0) notes.push({ start: t, len: beats, tone: toneIndex[name] });
     t += beats;
   }
-  return { id: nextId++, enum: enumName, array, source, notes, length: t };
+  const m = { id: nextId++, enum: enumName, array, source, notes, length: t };
+  mergeTouching(m);
+  return m;
+}
+
+// The buzzer plays two touching notes of the same tone as one long note, so make them one
+function mergeTouching(m) {
+  const out = [];
+  for (const n of m.notes) {
+    const prev = out[out.length - 1];
+    if (prev && prev.tone === n.tone && prev.start + prev.len === n.start) {
+      prev.len += n.len;
+      if (selection.delete(n)) selection.add(prev);
+    } else {
+      out.push(n);
+    }
+  }
+  m.notes = out;
 }
 
 function lastEnd(m) {
@@ -457,7 +487,7 @@ function toEntries(m) {
   const out = [];
   const push = (name, beats) => {
     const prev = out[out.length - 1];
-    if (name === PAUSE && prev && prev[0] === PAUSE) prev[1] += beats;
+    if (prev && prev[0] === name) prev[1] += beats;
     else out.push([name, beats]);
   };
   let t = 0;
@@ -561,10 +591,30 @@ function loadProject(data, keepSelection) {
   }
   $('files').textContent = `${data.files.cpp} · ${data.files.h.split('/').pop()}`;
   preview = { errors: [], diff: '', code: '', stale: false };
-  const again = keepSelection && allMelodies().find((m) => m.array === keepSelection);
+  const kept = keepSelection && allMelodies().find((m) => m.array === keepSelection);
   current = null;
-  selectMelody(again || allMelodies()[0] || null, !again);
+  selectMelody(kept || melodyFromHash() || allMelodies()[0] || null, !kept);
 }
+
+// The URL names the open melody by its group and index, like #melodies/4, so a refresh keeps it
+function melodyFromHash() {
+  const match = /^#(\w+)\/(\d+)$/.exec(location.hash);
+  const group = match && groups.find((g) => g.key === match[1]);
+  return group?.melodies[Number(match[2])] || null;
+}
+
+function updateHash() {
+  if (!current) return;
+  const group = groupOf(current);
+  const hash = `#${group.key}/${group.melodies.indexOf(current)}`;
+  // Replace rather than push, so that Back does not step through every melody
+  if (location.hash !== hash) history.replaceState(null, '', hash);
+}
+
+window.addEventListener('hashchange', () => {
+  const m = melodyFromHash();
+  if (m && m !== current) selectMelody(m);
+});
 
 async function save() {
   if (!project || !isDirty()) return;
@@ -627,14 +677,15 @@ async function runPreview() {
 // ---------------------------------------------------------------- undo
 
 function snapshot() {
-  return JSON.stringify({ groups: groups.map((g) => g.melodies), current: current?.id });
+  const selected = current ? current.notes.flatMap((n, i) => (selection.has(n) ? [i] : [])) : [];
+  return JSON.stringify({ groups: groups.map((g) => g.melodies), current: current?.id, selected });
 }
 
 function restore(snap) {
   const data = JSON.parse(snap);
   groups.forEach((g, i) => { g.melodies = data.groups[i]; });
-  selection = new Set();
   current = allMelodies().find((m) => m.id === data.current) || allMelodies()[0] || null;
+  selection = new Set(current ? data.selected.map((i) => current.notes[i]).filter(Boolean) : []);
   changed();
 }
 
@@ -647,6 +698,7 @@ function pushUndo(snap) {
 function commit(fn) {
   const before = snapshot();
   fn();
+  if (current) mergeTouching(current);
   if (snapshot() !== before) pushUndo(before);
   changed();
 }
@@ -694,6 +746,7 @@ function place(newNotes) {
   current.notes = notes;
   for (const n of selection) if (!notes.includes(n)) selection.delete(n);
   current.length = Math.max(current.length, lastEnd(current));
+  mergeTouching(current);
 }
 
 function deleteNotes(list) {
@@ -722,6 +775,64 @@ function shiftSelection(beats) {
   });
 }
 
+// Without ripple the notes stay where they are: a longer note cuts the notes it
+// runs into, but stops at the next selected note. With ripple the later notes
+// move along, as when changing the beats of an entry in the array.
+function setSelectedLength(len, ripple) {
+  const sel = selectedSorted();
+  if (!sel.length) return;
+  commit(() => {
+    if (ripple) {
+      let shift = 0;
+      for (const n of current.notes) {
+        n.start += shift;
+        if (selection.has(n)) {
+          shift += len - n.len;
+          n.len = len;
+        }
+      }
+      current.length = Math.max(1, lastEnd(current), current.length + shift);
+    } else {
+      sel.forEach((n, i) => {
+        const next = sel[i + 1];
+        n.len = next ? Math.min(len, next.start - n.start) : len;
+      });
+      place(sel);
+    }
+  });
+}
+
+function gcd(a, b) {
+  while (b) [a, b] = [b, a % b];
+  return a;
+}
+
+// The largest number that every note, pause and the length is a multiple of
+function melodyGcd(m) {
+  let g = m.length;
+  for (const n of m.notes) g = gcd(gcd(g, n.start), n.len);
+  return g;
+}
+
+function canScaleDown(m, factor) {
+  return factor >= 2 && melodyGcd(m) % factor === 0;
+}
+
+// Make every note and pause `factor` times longer (or shorter, if `down`)
+function scaleMelody(factor, down) {
+  if (!current || !(factor >= 2) || (down && !canScaleDown(current, factor))) return;
+  const scale = (v) => (down ? v / factor : v * factor);
+  commit(() => {
+    for (const n of current.notes) {
+      n.start = scale(n.start);
+      n.len = scale(n.len);
+    }
+    current.length = scale(current.length);
+  });
+  setCursor(Math.round(scale(view.cursor)));
+  roll.scrollLeft = scale(roll.scrollLeft);
+}
+
 function copySelection() {
   const sel = selectedSorted();
   if (!sel.length) return false;
@@ -734,8 +845,8 @@ function pasteAt(beat) {
   if (!clipboard || !current) return;
   commit(() => {
     const notes = clipboard.map((c) => ({ start: beat + c.start, len: c.len, tone: c.tone }));
-    place(notes);
     selection = new Set(notes);
+    place(notes);
     const end = Math.max(...notes.map((n) => n.start + n.len));
     setCursor(end);
   });
@@ -913,6 +1024,7 @@ function localProblems() {
 // ---------------------------------------------------------------- rendering: panels
 
 function changed() {
+  updateHash();
   renderSidebar();
   renderProps();
   updateSpacer();
@@ -977,6 +1089,15 @@ function renderProps() {
   $('moveUp').disabled = list.indexOf(current) === 0;
   $('moveDown').disabled = list.indexOf(current) === list.length - 1;
   $('delete').disabled = list.length <= 1;
+
+  const factor = Math.round(Number($('scaleFactor').value));
+  const g = melodyGcd(current);
+  const divisors = [];
+  for (let d = 2; d <= g; d++) if (g % d === 0) divisors.push(d);
+  $('scaleDown').disabled = !canScaleDown(current, factor);
+  $('scaleDown').title = !divisors.length
+    ? 'Cannot be made faster: the notes and pauses have no common factor to divide by'
+    : `Make every note and pause shorter by the factor: faster. Possible factors: ${divisors.join(', ')}`;
 
   const entries = toEntries(current).length;
   const over = entries > project.maxEntries;
@@ -1607,8 +1728,8 @@ function endDrag(e, apply) {
       const tone = yToTone(d.y0);
       const note = { start: snapFloor(d.beat0), len: view.drawLen, tone };
       commit(() => {
+        selection = new Set([note]); // before place(), which may merge the note into another
         place([note]);
-        selection = new Set([note]);
       });
       beep(tone);
       break;
@@ -1815,18 +1936,21 @@ function togglePlay() {
 
 function setDrawLen(len) {
   view.drawLen = len;
-  const select = $('drawLen');
-  if (![...select.options].some((o) => Number(o.value) === len)) {
-    const option = new Option(String(len), String(len));
-    option.dataset.extra = '1';
-    select.append(option);
-  }
-  select.value = String(len);
+  $('drawLen').value = String(len);
 }
 
-for (const len of DRAW_LENGTHS) $('drawLen').append(new Option(String(len), String(len)));
+for (const len of COMMON_LENGTHS) $('commonLengths').append(new Option(String(len), String(len)));
 $('drawLen').value = String(view.drawLen);
-$('drawLen').addEventListener('change', (e) => { view.drawLen = Number(e.target.value); e.target.blur(); });
+$('drawLen').addEventListener('change', (e) => {
+  const len = Math.round(Number(e.target.value));
+  if (!(len >= 1)) {
+    e.target.value = String(view.drawLen);
+    return;
+  }
+  setDrawLen(len);
+  if (selection.size) setSelectedLength(len, false);
+});
+$('drawLen').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
 $('snap').addEventListener('change', (e) => { view.snap = Number(e.target.value); e.target.blur(); });
 $('barBeats').addEventListener('input', (e) => {
   const v = Number(e.target.value);
@@ -1858,6 +1982,10 @@ $('help').addEventListener('click', () => $('helpDialog').showModal());
 $('moveUp').addEventListener('click', () => moveMelody(-1));
 $('moveDown').addEventListener('click', () => moveMelody(1));
 $('duplicate').addEventListener('click', duplicateMelody);
+$('scaleFactor').addEventListener('input', renderProps);
+$('scaleFactor').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
+$('scaleUp').addEventListener('click', () => scaleMelody(Math.round(Number($('scaleFactor').value)), false));
+$('scaleDown').addEventListener('click', () => scaleMelody(Math.round(Number($('scaleFactor').value)), true));
 $('delete').addEventListener('click', deleteMelody);
 
 // Name fields: one undo step for each time the field has focus
@@ -1945,6 +2073,7 @@ document.addEventListener('keydown', (e) => {
   if (e.target.closest('button') && (key === ' ' || key === 'Enter')) return;
 
   let handled = true;
+  const digit = NUMBER_KEY.exec(e.code);
   if (mod && key === 'z') {
     if (e.shiftKey) redo();
     else undo();
@@ -1982,10 +2111,13 @@ document.addEventListener('keydown', (e) => {
   } else if (key === 'Home') {
     setCursor(0);
     roll.scrollLeft = 0;
+  } else if (digit) {
+    // By the physical key, so that Shift+2 works on every keyboard layout
+    const len = NUMBER_KEY_LENGTHS[digit[1]];
+    setDrawLen(len);
+    if (selection.size) setSelectedLength(len, e.shiftKey);
   } else if (key === '?') {
     $('helpDialog').showModal();
-  } else if (NUMBER_KEY_LENGTHS[key]) {
-    setDrawLen(NUMBER_KEY_LENGTHS[key]);
   } else {
     handled = false;
   }

@@ -155,6 +155,22 @@ class TestApply:
         melody(model, "beep")["notes"] = [["NoteC8", 8], [ms.PAUSE, 3], [ms.PAUSE, 5]]
         assert source.cpp_text == ms.apply(source, model)[0]
 
+    def test_touching_notes_of_the_same_tone_are_merged(self, root):
+        source = ms.load(root)
+        model = model_of(source)
+        melody(model, "tune")["notes"] = [["NoteC4", 2], ["NoteC4", 3], ["NoteD4", 1], [ms.PAUSE, 1]]
+        cpp, _ = ms.apply(source, model)
+        assert "    {NoteC4, 5},\n    {NoteD4, 1},\n    {NotePause, 1},\n    end_of_melody," in cpp
+
+    def test_merged_notes_do_not_count_as_a_change(self, root):
+        """An array written with touching notes of the same tone is kept as written."""
+        path = root / ms.CPP_PATH
+        path.write_text(path.read_text().replace("{NoteC8, 8},", "{NoteC8, 5}, {NoteC8, 3},"))
+        source = ms.load(root)
+        model = model_of(source)
+        melody(model, "beep")["notes"] = [["NoteC8", 8], [ms.PAUSE, 8]]
+        assert source.cpp_text == ms.apply(source, model)[0]
+
     def test_changed_melody_is_regenerated_and_others_kept(self, root):
         source = ms.load(root)
         model = model_of(source)
@@ -249,7 +265,7 @@ class TestValidation:
             (dict(notes=[]), "needs a length"),
             (dict(notes=[["NoteX", 1]]), "invalid note"),
             (dict(notes=[["NoteC4", -1]]), "invalid note"),
-            (dict(notes=[["NoteC4", 1]] * 256), "more than the buzzer can index"),
+            (dict(notes=[["NoteC4", 1], ["NoteD4", 1]] * 128), "more than the buzzer can index"),
             (dict(source="nope"), "unknown source"),
             (dict(source="tune_melody"), "More than one melody claims"),
         ],
