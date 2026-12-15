@@ -81,7 +81,7 @@ PROGMEM const Note fur_elise_melody[] = {
     {NoteGS6, 4},
     {NoteB6, 4},
     {NoteC7, 8},
-    {NotePause, 16},
+    {NotePause, 24},
     end_of_melody,
 };
 
@@ -141,6 +141,48 @@ PROGMEM const Note super_mario_melody[] = {
     end_of_melody,
 };
 
+PROGMEM const Note last_christmas_melody[] = {
+    {NoteE6, 10},
+    {NotePause, 2},
+    {NoteE6, 6},
+    {NotePause, 2},
+    {NoteD6, 6},
+    {NotePause, 2},
+    {NoteA5, 2},
+    {NotePause, 2},
+    {NoteE6, 2},
+    {NotePause, 2},
+    {NoteE6, 2},
+    {NotePause, 2},
+    {NoteFS6, 2},
+    {NotePause, 2},
+    {NoteD6, 8},
+    {NotePause, 4},
+    {NoteA5, 2},
+    {NotePause, 2},
+    {NoteA5, 2},
+    {NotePause, 2},
+    {NoteE6, 2},
+    {NotePause, 2},
+    {NoteE6, 2},
+    {NotePause, 2},
+    {NoteFS6, 4},
+    {NotePause, 4},
+    {NoteD6, 8},
+    {NotePause, 4},
+    {NoteA5, 2},
+    {NotePause, 2},
+    {NoteCS6, 2},
+    {NotePause, 2},
+    {NoteD6, 2},
+    {NotePause, 2},
+    {NoteCS6, 2},
+    {NotePause, 2},
+    {NoteB5, 8},
+    {NotePause, 12},
+    end_of_melody,
+};
+
 PROGMEM const Note started_cue[] = {
     {NoteC7, 1},
     {NoteC8, 2},
@@ -170,6 +212,7 @@ const Note *melodies[] = {
     saw_melody,
     fur_elise_melody,
     super_mario_melody,
+    last_christmas_melody,
 };
 
 // Must match the order of OtherSound enum

@@ -1,6 +1,7 @@
 #include <avr/io.h>
 #include <avr/interrupt.h>
 #include "util.h"
+#include "scheduled_tone.h"
 
 #if F_CPU != 1000000UL
 #error The library can only handle a CPU frequency of 1MHz at the moment
@@ -10,7 +11,12 @@ static volatile uint16_t timer0_millis = 0;
 
 ISR(TIMER0_COMPA_vect)
 {
-    timer0_millis += 1;
+    const uint16_t now = timer0_millis + 1;
+    timer0_millis = now;
+
+    // Here rather than in the main loop, so that melodies keep their rhythm
+    // however long the main loop is busy (e.g. rendering a frame)
+    start_scheduled_tone_if_due(now);
 }
 
 uint16_t millis(void)
