@@ -1,0 +1,2005 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Melody editor</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #111317;
+  --panel: #181b20;
+  --panel-2: #20242b;
+  --hover: #272c34;
+  --border: #2b3039;
+  --text: #e6e8ec;
+  --muted: #8b93a3;
+  --accent: #f5a524;
+  --accent-ink: #1d1404;
+  --danger: #f2706b;
+  --ok: #4fc98a;
+  --focus: #6ea8fe;
+
+  --roll-bg: #181b21;
+  --roll-black: #14161b;
+  --grid-beat: rgba(255, 255, 255, .035);
+  --grid-quarter: rgba(255, 255, 255, .075);
+  --grid-bar: rgba(255, 255, 255, .2);
+  --grid-octave: rgba(255, 255, 255, .09);
+  --outside: rgba(0, 0, 0, .4);
+  --note: #f5a524;
+  --note-edge: #a8680a;
+  --note-sel: #ffd27d;
+  --note-ink: #2a1a02;
+  --ghost: rgba(245, 165, 36, .28);
+  --cursor: #6ea8fe;
+  --playhead: #ff5f57;
+  --band: rgba(110, 168, 254, .14);
+  --band-edge: rgba(110, 168, 254, .7);
+  --key-white: #d9dce2;
+  --key-black: #30343d;
+  --key-line: #9aa0ab;
+  --key-ink: #4a505b;
+  --key-hot: #f5a524;
+  --ruler: #1d2026;
+  --ruler-ink: #8b93a3;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --bg: #f3f4f6;
+    --panel: #ffffff;
+    --panel-2: #f5f6f8;
+    --hover: #eaecf0;
+    --border: #dcdfe5;
+    --text: #1d2026;
+    --muted: #646c7a;
+    --accent: #f0a032;
+    --danger: #d23f3a;
+    --ok: #1f9d5c;
+    --focus: #2f6fe0;
+
+    --roll-bg: #fbfbfc;
+    --roll-black: #eff0f3;
+    --grid-beat: rgba(0, 0, 0, .04);
+    --grid-quarter: rgba(0, 0, 0, .09);
+    --grid-bar: rgba(0, 0, 0, .28);
+    --grid-octave: rgba(0, 0, 0, .12);
+    --outside: rgba(20, 24, 32, .08);
+    --note-edge: #b8700e;
+    --note-sel: #ffcf73;
+    --ghost: rgba(240, 160, 50, .3);
+    --cursor: #2f6fe0;
+    --playhead: #e5413a;
+    --band: rgba(47, 111, 224, .1);
+    --band-edge: rgba(47, 111, 224, .6);
+    --key-white: #ffffff;
+    --key-black: #3a3f49;
+    --key-line: #c9cdd4;
+    --key-ink: #6a717e;
+    --ruler: #f1f2f5;
+    --ruler-ink: #646c7a;
+  }
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+code, .mono, pre {
+  font-family: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+[hidden] { display: none !important; }
+
+button, input, select { font: inherit; color: var(--text); }
+button {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+button:hover:not(:disabled) { background: var(--hover); }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
+button.primary:hover:not(:disabled) { background: var(--note-sel); }
+button.icon { padding: 4px 8px; }
+button.small { padding: 1px 7px; font-size: 12px; }
+button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 22%, var(--panel-2));
+  border-color: var(--accent);
+}
+input, select {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 3px 6px;
+}
+input[type="number"] { width: 64px; }
+input.invalid { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, var(--panel-2)); }
+input[type="range"] { padding: 0; width: 80px; accent-color: var(--accent); }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+header.top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+header.top h1 { font-size: 14px; margin: 0; font-weight: 600; }
+.files { color: var(--muted); }
+.grow { flex: 1; }
+.status { color: var(--muted); }
+.status.dirty { color: var(--accent); }
+.status.error { color: var(--danger); }
+
+.app { display: grid; grid-template-columns: 250px 1fr; min-height: 0; }
+
+aside {
+  border-right: 1px solid var(--border);
+  background: var(--panel);
+  overflow: auto;
+  padding: 6px 0 14px;
+}
+.group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  padding: 10px 12px 4px 14px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.group-head code { text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 11px; }
+.group-head button { margin-left: auto; }
+.melody-list { list-style: none; margin: 0; padding: 0 6px; }
+.melody-list li {
+  display: grid;
+  grid-template-columns: 18px 1fr auto 8px;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.melody-list li:hover { background: var(--hover); }
+.melody-list li.selected { background: color-mix(in srgb, var(--accent) 16%, var(--panel)); }
+.melody-list .idx { color: var(--muted); font-size: 11px; text-align: right; font-variant-numeric: tabular-nums; }
+.melody-list .names { min-width: 0; }
+.melody-list .names b { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+.melody-list .names code { display: block; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+.melody-list .dur { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.melody-list .dot { width: 7px; height: 7px; border-radius: 50%; }
+.melody-list .dot.on { background: var(--accent); }
+
+main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+.cluster { display: inline-flex; align-items: center; gap: 6px; }
+.field { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.field input[type="text"] { width: 170px; }
+.sep { width: 1px; align-self: stretch; background: var(--border); }
+.stats { color: var(--muted); font-variant-numeric: tabular-nums; }
+.stats .over { color: var(--danger); }
+.warn { color: var(--accent); }
+.field-error { color: var(--danger); font-size: 12px; }
+
+.roll { flex: 1; min-height: 140px; overflow: auto; background: var(--roll-bg); position: relative; }
+.roll canvas { position: sticky; left: 0; top: 0; display: block; touch-action: none; }
+.roll .empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); padding: 20px; text-align: center; }
+
+.hint {
+  padding: 4px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hint kbd, dialog kbd {
+  font: 11px ui-monospace, Menlo, Consolas, monospace;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  padding: 0 4px;
+  background: var(--panel-2);
+}
+
+.drawer { border-top: 1px solid var(--border); background: var(--panel); display: flex; flex-direction: column; height: 190px; position: relative; }
+.drawer-grip { position: absolute; left: 0; right: 0; top: -4px; height: 7px; cursor: ns-resize; z-index: 1; }
+.drawer.collapsed .drawer-grip { display: none; }
+.drawer.collapsed { height: auto; }
+.drawer.collapsed .drawer-body { display: none; }
+.drawer-head { display: flex; align-items: center; gap: 4px; padding: 4px 8px; border-bottom: 1px solid var(--border); }
+.drawer.collapsed .drawer-head { border-bottom: 0; }
+.tab { background: none; border-color: transparent; color: var(--muted); }
+.tab[aria-selected="true"] { color: var(--text); background: var(--panel-2); border-color: var(--border); }
+.drawer-body { flex: 1; overflow: auto; min-height: 0; }
+.drawer-body pre { margin: 0; padding: 8px 14px; line-height: 1.5; }
+.problems { list-style: none; margin: 0; padding: 8px 14px; color: var(--danger); }
+.diff-add { color: var(--ok); }
+.diff-del { color: var(--danger); }
+.diff-hunk { color: var(--muted); }
+.diff-file { color: var(--text); font-weight: 600; }
+
+.toasts { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 10; max-width: 460px; }
+.toast {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--ok);
+  border-radius: 8px;
+  padding: 8px 10px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .25);
+  white-space: pre-wrap;
+}
+.toast.error { border-left-color: var(--danger); }
+.toast .msg { flex: 1; }
+
+dialog {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 18px 22px;
+  max-width: 560px;
+}
+dialog::backdrop { background: rgba(0, 0, 0, .45); }
+dialog h2 { margin: 0 0 10px; font-size: 15px; }
+dialog table { border-collapse: collapse; width: 100%; }
+dialog td { padding: 3px 8px 3px 0; vertical-align: top; }
+dialog td:first-child { white-space: nowrap; }
+dialog p { color: var(--muted); margin: 10px 0 0; }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Melody editor</h1>
+  <span class="files mono" id="files"></span>
+  <span class="grow"></span>
+  <span class="status" id="status">Loading…</span>
+  <button id="reload" title="Discard the edits and read the files again">Reload</button>
+  <button id="save" class="primary" title="Write melody.cpp and melody.h (Ctrl+S)" disabled>Save</button>
+  <button id="help" class="icon" title="Mouse and keyboard">?</button>
+</header>
+
+<div class="app">
+  <aside id="sidebar"></aside>
+
+  <main>
+    <div class="bar" id="toolbar">
+      <span class="cluster">
+        <button id="play" title="Play from the cursor (Space)">▶ Play</button>
+        <button id="loop" aria-pressed="false" title="Repeat, like the alarm does">Loop</button>
+      </span>
+      <label class="field" title="Length of a new note (keys 1–5 choose 1, 2, 4, 8 or 16)">Note
+        <select id="drawLen"></select>
+      </label>
+      <label class="field" title="Snap notes to this many beats">Snap
+        <select id="snap"><option>1</option><option>2</option><option>3</option><option>4</option><option>6</option><option>8</option></select>
+      </label>
+      <label class="field" title="Beats between the bar lines of the grid. Only for the editor.">Bar
+        <input type="number" id="barBeats" min="1" max="256" value="16">
+      </label>
+      <span class="cluster">
+        <button id="insertSpace" title="Insert space at the cursor, as long as the note length, and move the later notes right">+ Space</button>
+        <button id="removeSpace" title="Remove space at the cursor, as long as the note length, and move the later notes left">− Space</button>
+      </span>
+      <span class="cluster">
+        <button id="undo" class="icon" title="Undo (Ctrl+Z)">↶</button>
+        <button id="redo" class="icon" title="Redo (Ctrl+Shift+Z)">↷</button>
+      </span>
+      <span class="cluster">
+        <button id="zoomOut" class="icon" title="Zoom out (Ctrl+wheel)">−</button>
+        <button id="zoomIn" class="icon" title="Zoom in (Ctrl+wheel)">+</button>
+      </span>
+      <label class="field" title="Length of one beat when playing here. The buzzer uses Buzzer::beat_ms.">Beat
+        <input type="number" id="beatMs" min="10" max="2000" step="5"> ms
+      </label>
+      <label class="field" title="Volume of the preview">Vol
+        <input type="range" id="volume" min="0" max="1" step="0.01" value="0.35">
+      </label>
+    </div>
+
+    <div class="bar" id="props" hidden>
+      <label class="field">Enum <input type="text" id="enumName" class="mono" spellcheck="false" autocomplete="off"></label>
+      <label class="field">Array <input type="text" id="arrayName" class="mono" spellcheck="false" autocomplete="off"></label>
+      <label class="field" title="Total length in beats. Time after the last note is a pause.">Length
+        <input type="number" id="length" min="1" step="1"> beats
+      </label>
+      <span class="cluster">
+        <button id="moveUp" class="icon" title="Move up. The device saves the chosen melody by its position, so this changes which melody a saved setting picks.">↑</button>
+        <button id="moveDown" class="icon" title="Move down. The device saves the chosen melody by its position, so this changes which melody a saved setting picks.">↓</button>
+        <button id="duplicate">Duplicate</button>
+        <button id="delete">Delete</button>
+      </span>
+      <span class="stats" id="stats"></span>
+      <span class="field-error" id="nameError"></span>
+      <span class="warn" id="refWarning"></span>
+    </div>
+
+    <div class="roll" id="roll">
+      <div id="spacer"><canvas id="canvas"></canvas></div>
+      <div class="empty" id="rollMessage">Loading…</div>
+    </div>
+    <div class="hint" id="hint">
+      <kbd>Click</kbd> add · <kbd>Drag</kbd> move · drag the right edge: resize · <kbd>Right-click</kbd> delete ·
+      drag empty space: select · <kbd>Space</kbd> play · the flag in the ruler sets the length · <kbd>?</kbd> more
+    </div>
+
+    <div class="drawer" id="drawer">
+      <div class="drawer-grip" id="drawerGrip" title="Drag to resize"></div>
+      <div class="drawer-head">
+        <button class="tab small" id="tabCode" role="tab" aria-selected="true">C++ code</button>
+        <button class="tab small" id="tabDiff" role="tab" aria-selected="false">Changes</button>
+        <span class="grow"></span>
+        <button class="small" id="copy" title="Copy the code of this melody">Copy</button>
+        <button class="small" id="toggleDrawer" title="Show or hide">Hide</button>
+      </div>
+      <div class="drawer-body" id="drawerBody"></div>
+    </div>
+  </main>
+</div>
+
+<div class="toasts" id="toasts"></div>
+
+<dialog id="helpDialog">
+  <h2>Mouse and keyboard</h2>
+  <table>
+    <tr><td><kbd>Click</kbd> empty grid</td><td>Add a note with the chosen note length</td></tr>
+    <tr><td><kbd>Drag</kbd> a note</td><td>Move the selected notes (in time and pitch)</td></tr>
+    <tr><td>Drag a note's right edge</td><td>Change its length</td></tr>
+    <tr><td><kbd>Right-click</kbd> a note</td><td>Delete it</td></tr>
+    <tr><td><kbd>Shift</kbd>+click, drag on empty grid</td><td>Select several notes</td></tr>
+    <tr><td>Click the ruler / keyboard</td><td>Set the cursor / hear a tone</td></tr>
+    <tr><td>Drag the flag in the ruler</td><td>Set the length; the time after the last note is a pause</td></tr>
+    <tr><td><kbd>Space</kbd></td><td>Play or stop from the cursor</td></tr>
+    <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>Transpose the selection a semitone (<kbd>Shift</kbd>: an octave)</td></tr>
+    <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Move the selection by the snap (or the cursor, with nothing selected)</td></tr>
+    <tr><td><kbd>Delete</kbd></td><td>Delete the selection</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>X</kbd> / <kbd>V</kbd></td><td>Copy / cut / paste at the cursor</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>D</kbd></td><td>Duplicate the selection after itself</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>A</kbd>, <kbd>Esc</kbd></td><td>Select all, select none</td></tr>
+    <tr><td><kbd>1</kbd>–<kbd>5</kbd></td><td>Note length 1, 2, 4, 8, 16 beats</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></td><td>Undo, redo</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Save to melody.cpp and melody.h</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+wheel</td><td>Zoom</td></tr>
+  </table>
+  <p>Notes do not overlap: the buzzer plays one tone at a time, so a note placed over another cuts it.
+  Melodies that you have not changed are kept exactly as written in melody.cpp.</p>
+  <form method="dialog" style="text-align: right; margin-top: 14px"><button>Close</button></form>
+</dialog>
+
+<script>
+'use strict';
+
+const KEY_W = 52;
+const RULER_H = 26;
+const ROW_H = 14;
+const DRAW_LENGTHS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32];
+const NUMBER_KEY_LENGTHS = { 1: 1, 2: 2, 3: 4, 4: 8, 5: 16 };
+const IDENTIFIER = /^[A-Za-z_]\w*$/;
+
+const $ = (id) => document.getElementById(id);
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+// ---------------------------------------------------------------- state
+
+let project = null;        // as loaded from the server
+let PAUSE = 'NotePause';
+let tones = [];            // [{name, freq, label, black, isC}], low to high
+let toneIndex = {};        // name -> index in tones
+let groups = [];           // [{key, label, enum, melodies: [melody]}]
+let current = null;        // the melody in the piano roll
+let selection = new Set(); // notes of the current melody
+let savedModel = '';       // serialized model as on disk
+let savedBySource = {};    // array name on disk -> {enum, key}
+let undoStack = [];
+let redoStack = [];
+let clipboard = null;
+let nextId = 1;
+let preview = { errors: [], diff: '', code: '', stale: false };
+let drawerTab = 'code';
+
+const view = {
+  pxPerBeat: 14,
+  snap: 1,
+  drawLen: 4,
+  barBeats: 16,
+  cursor: 0,
+  volume: 0.35,
+  beatMs: 80,
+  loop: false,
+};
+
+// A melody: {id, enum, array, source, notes: [{start, len, tone}], length}
+// notes are sorted by start and never overlap; tone is an index into tones.
+
+function makeMelody(enumName, array, source, entries) {
+  const notes = [];
+  let t = 0;
+  for (const [name, beats] of entries) {
+    if (name !== PAUSE && beats > 0) notes.push({ start: t, len: beats, tone: toneIndex[name] });
+    t += beats;
+  }
+  return { id: nextId++, enum: enumName, array, source, notes, length: t };
+}
+
+function lastEnd(m) {
+  return m.notes.length ? m.notes[m.notes.length - 1].start + m.notes[m.notes.length - 1].len : 0;
+}
+
+// The notes as the C++ array has them: [tone name, beats], pauses filling the gaps
+function toEntries(m) {
+  const out = [];
+  const push = (name, beats) => {
+    const prev = out[out.length - 1];
+    if (name === PAUSE && prev && prev[0] === PAUSE) prev[1] += beats;
+    else out.push([name, beats]);
+  };
+  let t = 0;
+  for (const n of m.notes) {
+    if (n.start > t) push(PAUSE, n.start - t);
+    push(tones[n.tone].name, n.len);
+    t = n.start + n.len;
+  }
+  if (m.length > t) push(PAUSE, m.length - t);
+  // Note::beats is a uint8_t
+  const split = [];
+  for (const [name, beats] of out) {
+    let left = beats;
+    while (left > project.maxBeats) { split.push([name, project.maxBeats]); left -= project.maxBeats; }
+    split.push([name, left]);
+  }
+  return split;
+}
+
+function serializeModel() {
+  const model = {};
+  for (const g of groups) {
+    model[g.key] = g.melodies.map((m) => ({ enum: m.enum, array: m.array, source: m.source, notes: toEntries(m) }));
+  }
+  return model;
+}
+
+function melodySignature(m) {
+  return JSON.stringify([m.enum, m.array, toEntries(m)]);
+}
+
+function isDirty() {
+  return project !== null && JSON.stringify(serializeModel()) !== savedModel;
+}
+
+function isMelodyDirty(m) {
+  return m.source === null || savedBySource[m.source]?.signature !== melodySignature(m);
+}
+
+function allMelodies() {
+  return groups.flatMap((g) => g.melodies);
+}
+
+function groupOf(m) {
+  return groups.find((g) => g.melodies.includes(m));
+}
+
+// ---------------------------------------------------------------- loading and saving
+
+async function api(path, body) {
+  const options = body === undefined ? {} : {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  };
+  const response = await fetch(path, options);
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    data = { error: `${response.status} ${response.statusText}` };
+  }
+  return { status: response.status, ok: response.ok, data };
+}
+
+async function fetchProject() {
+  try {
+    const { ok, data } = await api('/api/project');
+    if (!ok) throw new Error(data.error);
+    loadProject(data, null);
+  } catch (e) {
+    showRollMessage(`Could not load the melodies: ${e.message}`);
+    setStatus('Not loaded', 'error');
+  }
+}
+
+function loadProject(data, keepSelection) {
+  stopPlay();
+  project = data;
+  PAUSE = data.pause;
+  tones = data.tones.map((t) => {
+    const short = t.name.replace(/^Note/, '');
+    return { ...t, label: short.replace('S', '♯'), black: short.includes('S'), isC: /^C\d/.test(short), isF: /^F\d/.test(short) };
+  });
+  toneIndex = Object.fromEntries(tones.map((t, i) => [t.name, i]));
+  groups = data.groups.map((g) => ({
+    key: g.key,
+    label: g.label,
+    enum: g.enum,
+    melodies: g.melodies.map((m) => makeMelody(m.enum, m.array, m.array, m.notes)),
+  }));
+  savedModel = JSON.stringify(serializeModel());
+  savedBySource = {};
+  for (const m of allMelodies()) savedBySource[m.source] = { enum: m.enum, signature: melodySignature(m) };
+  undoStack = [];
+  redoStack = [];
+  selection = new Set();
+  if (!$('beatMs').value) {
+    view.beatMs = data.beatMs;
+    $('beatMs').value = data.beatMs;
+  }
+  $('files').textContent = `${data.files.cpp} · ${data.files.h.split('/').pop()}`;
+  preview = { errors: [], diff: '', code: '', stale: false };
+  const again = keepSelection && allMelodies().find((m) => m.array === keepSelection);
+  current = null;
+  selectMelody(again || allMelodies()[0] || null, !again);
+}
+
+async function save() {
+  if (!project || !isDirty()) return;
+  if (problems().length) {
+    toast('Fix the problems before saving.', 'error');
+    return;
+  }
+  $('save').disabled = true;
+  const { status, ok, data } = await api('/api/save', { version: project.version, groups: serializeModel() });
+  if (ok) {
+    loadProject(data.project, current?.array);
+    toast(data.written.length ? `Saved ${data.written.join(' and ')}` : 'Nothing to save');
+  } else if (status === 409) {
+    toast(data.error, 'error');
+    preview.stale = true;
+    renderStatus();
+  } else {
+    toast([data.error, ...(data.errors || [])].join('\n'), 'error');
+    renderStatus();
+  }
+}
+
+async function reload() {
+  if (isDirty() && !confirm('Discard your changes and read the files again?')) return;
+  const { ok, data } = await api('/api/project');
+  if (!ok) {
+    toast(data.error, 'error');
+    return;
+  }
+  loadProject(data, current?.array);
+}
+
+let previewTimer = 0;
+let previewSeq = 0;
+function schedulePreview() {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(runPreview, 200);
+}
+
+async function runPreview() {
+  if (!project) return;
+  const seq = ++previewSeq;
+  const body = {
+    groups: serializeModel(),
+    selected: current ? { array: current.array, notes: toEntries(current) } : null,
+  };
+  try {
+    const { ok, data } = await api('/api/preview', body);
+    if (seq !== previewSeq) return;
+    if (!ok) throw new Error(data.error);
+    preview = { errors: data.errors, diff: data.diff, code: data.code || '', stale: data.version !== project.version };
+  } catch (e) {
+    if (seq !== previewSeq) return;
+    preview = { errors: [`No answer from the editor server: ${e.message}`], diff: '', code: '', stale: false };
+  }
+  renderStatus();
+  renderDrawer();
+}
+
+// ---------------------------------------------------------------- undo
+
+function snapshot() {
+  return JSON.stringify({ groups: groups.map((g) => g.melodies), current: current?.id });
+}
+
+function restore(snap) {
+  const data = JSON.parse(snap);
+  groups.forEach((g, i) => { g.melodies = data.groups[i]; });
+  selection = new Set();
+  current = allMelodies().find((m) => m.id === data.current) || allMelodies()[0] || null;
+  changed();
+}
+
+function pushUndo(snap) {
+  undoStack.push(snap);
+  if (undoStack.length > 300) undoStack.shift();
+  redoStack = [];
+}
+
+function commit(fn) {
+  const before = snapshot();
+  fn();
+  if (snapshot() !== before) pushUndo(before);
+  changed();
+}
+
+function undo() {
+  if (!undoStack.length) return;
+  redoStack.push(snapshot());
+  restore(undoStack.pop());
+}
+
+function redo() {
+  if (!redoStack.length) return;
+  undoStack.push(snapshot());
+  restore(redoStack.pop());
+}
+
+// ---------------------------------------------------------------- note editing
+
+// Put notes into the current melody, cutting whatever they overlap
+function place(newNotes) {
+  let notes = current.notes.filter((n) => !newNotes.includes(n));
+  for (const nn of newNotes) {
+    const s = nn.start;
+    const e = nn.start + nn.len;
+    const out = [];
+    for (const n of notes) {
+      const ns = n.start;
+      const ne = n.start + n.len;
+      if (ne <= s || ns >= e) {
+        out.push(n);
+      } else if (ns < s) {
+        n.len = s - ns;
+        out.push(n);
+        if (ne > e) out.push({ start: e, len: ne - e, tone: n.tone });
+      } else if (ne > e) {
+        n.start = e;
+        n.len = ne - e;
+        out.push(n);
+      }
+    }
+    notes = out;
+  }
+  notes.push(...newNotes);
+  notes.sort((a, b) => a.start - b.start);
+  current.notes = notes;
+  for (const n of selection) if (!notes.includes(n)) selection.delete(n);
+  current.length = Math.max(current.length, lastEnd(current));
+}
+
+function deleteNotes(list) {
+  current.notes = current.notes.filter((n) => !list.includes(n));
+  for (const n of list) selection.delete(n);
+}
+
+function selectedSorted() {
+  return current ? current.notes.filter((n) => selection.has(n)) : [];
+}
+
+function transpose(steps) {
+  const sel = selectedSorted();
+  if (!sel.length) return;
+  if (sel.some((n) => n.tone + steps < 0 || n.tone + steps >= tones.length)) return;
+  commit(() => sel.forEach((n) => { n.tone += steps; }));
+  beep(sel[0].tone);
+}
+
+function shiftSelection(beats) {
+  const sel = selectedSorted();
+  if (!sel.length || sel[0].start + beats < 0) return;
+  commit(() => {
+    sel.forEach((n) => { n.start += beats; });
+    place(sel);
+  });
+}
+
+function copySelection() {
+  const sel = selectedSorted();
+  if (!sel.length) return false;
+  const base = sel[0].start;
+  clipboard = sel.map((n) => ({ start: n.start - base, len: n.len, tone: n.tone }));
+  return true;
+}
+
+function pasteAt(beat) {
+  if (!clipboard || !current) return;
+  commit(() => {
+    const notes = clipboard.map((c) => ({ start: beat + c.start, len: c.len, tone: c.tone }));
+    place(notes);
+    selection = new Set(notes);
+    const end = Math.max(...notes.map((n) => n.start + n.len));
+    setCursor(end);
+  });
+}
+
+function duplicateSelection() {
+  const sel = selectedSorted();
+  if (!sel.length) return;
+  const end = Math.max(...sel.map((n) => n.start + n.len));
+  copySelection();
+  pasteAt(end);
+}
+
+function insertSpace(beats) {
+  if (!current) return;
+  const at = view.cursor;
+  commit(() => {
+    for (const n of current.notes) if (n.start >= at) n.start += beats;
+    current.length += beats;
+  });
+}
+
+function removeSpace(beats) {
+  if (!current) return;
+  const a = view.cursor;
+  const b = a + beats;
+  commit(() => {
+    const out = [];
+    for (const n of current.notes) {
+      const ns = n.start;
+      const ne = n.start + n.len;
+      if (ne <= a) {
+        out.push(n);
+      } else if (ns >= b) {
+        n.start -= beats;
+        out.push(n);
+      } else {
+        // Overlaps the removed range: keep what lies outside it
+        const len = Math.max(0, a - ns) + Math.max(0, ne - b);
+        if (len > 0) {
+          n.start = Math.min(ns, a);
+          n.len = len;
+          out.push(n);
+        } else {
+          selection.delete(n);
+        }
+      }
+    }
+    current.notes = out;
+    current.length = Math.max(1, lastEnd(current), current.length - beats);
+  });
+}
+
+// ---------------------------------------------------------------- melodies
+
+function takenNames(except) {
+  const names = new Set();
+  for (const m of allMelodies()) {
+    if (m === except) continue;
+    names.add(m.enum);
+    names.add(m.array);
+  }
+  return names;
+}
+
+function uniqueName(base, taken) {
+  let name = base;
+  for (let i = 2; taken.has(name) || toneIndex[name] !== undefined; i++) name = `${base}_${i}`;
+  return name;
+}
+
+function arraySuffix(groupKey) {
+  return groupKey === 'sounds' ? '_cue' : '_melody';
+}
+
+function addMelody(groupKey) {
+  const g = groups.find((x) => x.key === groupKey);
+  const taken = takenNames();
+  const enumName = uniqueName(groupKey === 'sounds' ? 'new_sound' : 'new_melody', taken);
+  const array = uniqueName(enumName + arraySuffix(groupKey), taken);
+  commit(() => {
+    const m = makeMelody(enumName, array, null, [[PAUSE, 16]]);
+    g.melodies.push(m);
+    current = m;
+    selection = new Set();
+    setCursor(0);
+  });
+  focusMelody();
+  $('enumName').select();
+}
+
+function duplicateMelody() {
+  if (!current) return;
+  const g = groupOf(current);
+  const taken = takenNames();
+  const enumName = uniqueName(`${current.enum}_copy`, taken);
+  const array = uniqueName(enumName + arraySuffix(g.key), taken);
+  commit(() => {
+    const copy = makeMelody(enumName, array, null, toEntries(current));
+    g.melodies.splice(g.melodies.indexOf(current) + 1, 0, copy);
+    current = copy;
+    selection = new Set();
+  });
+  $('enumName').select();
+}
+
+function deleteMelody() {
+  if (!current) return;
+  const g = groupOf(current);
+  if (g.melodies.length <= 1) return;
+  const refs = references(current);
+  const warning = refs.length ? `\n\n${current.enum} is used in ${refs.join(', ')}; the firmware will not build until that is changed.` : '';
+  if (!confirm(`Delete ${current.enum}?${warning}`)) return;
+  commit(() => {
+    const i = g.melodies.indexOf(current);
+    g.melodies.splice(i, 1);
+    current = g.melodies[Math.min(i, g.melodies.length - 1)];
+    selection = new Set();
+  });
+  focusMelody();
+}
+
+function moveMelody(delta) {
+  if (!current) return;
+  const list = groupOf(current).melodies;
+  const i = list.indexOf(current);
+  const j = i + delta;
+  if (j < 0 || j >= list.length) return;
+  commit(() => { [list[i], list[j]] = [list[j], list[i]]; });
+}
+
+function references(m) {
+  if (!m.source) return [];
+  const original = savedBySource[m.source]?.enum;
+  return project.references[original] || [];
+}
+
+function selectMelody(m, scroll = true) {
+  if (m === current && !scroll) return;
+  stopPlay();
+  current = m;
+  selection = new Set();
+  if (scroll) {
+    view.cursor = 0;
+    focusMelody();
+  }
+  changed();
+}
+
+function nameProblem(m, field) {
+  const name = m[field];
+  if (!IDENTIFIER.test(name)) return `${field === 'enum' ? 'Enum' : 'Array'} name must be a C++ identifier`;
+  if (toneIndex[name] !== undefined || name === PAUSE) return `${name} is a tone name`;
+  const others = takenNames(m);
+  if (others.has(name) || (field === 'array' && name === m.enum)) return `${name} is already used`;
+  return null;
+}
+
+function problems() {
+  const local = localProblems();
+  return local.length ? local : preview.errors;
+}
+
+function localProblems() {
+  const problems = [];
+  for (const m of allMelodies()) {
+    for (const field of ['enum', 'array']) {
+      const p = nameProblem(m, field);
+      if (p) problems.push(`${m.enum}: ${p}`);
+    }
+  }
+  return problems;
+}
+
+// ---------------------------------------------------------------- rendering: panels
+
+function changed() {
+  renderSidebar();
+  renderProps();
+  updateSpacer();
+  draw();
+  renderStatus();
+  schedulePreview();
+}
+
+function formatSeconds(beats) {
+  const s = beats * view.beatMs / 1000;
+  return s < 10 ? `${s.toFixed(2)} s` : `${s.toFixed(1)} s`;
+}
+
+function renderSidebar() {
+  const aside = $('sidebar');
+  aside.textContent = '';
+  for (const g of groups) {
+    const head = document.createElement('div');
+    head.className = 'group-head';
+    head.innerHTML = `<span></span><code></code><button class="small icon" title="New">+</button>`;
+    head.children[0].textContent = g.label;
+    head.children[1].textContent = g.enum;
+    head.querySelector('button').title = g.key === 'sounds' ? 'New sound cue' : 'New melody';
+    head.querySelector('button').addEventListener('click', () => addMelody(g.key));
+    aside.append(head);
+
+    const list = document.createElement('ol');
+    list.className = 'melody-list';
+    g.melodies.forEach((m, i) => {
+      const li = document.createElement('li');
+      li.className = m === current ? 'selected' : '';
+      li.innerHTML = `<span class="idx"></span><span class="names"><b></b><code></code></span><span class="dur"></span><span class="dot"></span>`;
+      li.querySelector('.idx').textContent = i;
+      li.querySelector('b').textContent = m.enum;
+      li.querySelector('code').textContent = m.array;
+      li.querySelector('.dur').textContent = formatSeconds(m.length);
+      const dot = li.querySelector('.dot');
+      if (isMelodyDirty(m)) {
+        dot.classList.add('on');
+        dot.title = 'Changed';
+      }
+      li.title = `${g.enum} value ${i}`;
+      li.addEventListener('click', () => selectMelody(m));
+      list.append(li);
+    });
+    aside.append(list);
+  }
+}
+
+function renderProps() {
+  const props = $('props');
+  props.hidden = !current;
+  if (!current) return;
+  for (const [id, field] of [['enumName', 'enum'], ['arrayName', 'array']]) {
+    const input = $(id);
+    if (document.activeElement !== input) input.value = current[field];
+    input.classList.toggle('invalid', nameProblem(current, field) !== null);
+  }
+  $('nameError').textContent = nameProblem(current, 'enum') || nameProblem(current, 'array') || '';
+  if (document.activeElement !== $('length')) $('length').value = current.length;
+  const list = groupOf(current).melodies;
+  $('moveUp').disabled = list.indexOf(current) === 0;
+  $('moveDown').disabled = list.indexOf(current) === list.length - 1;
+  $('delete').disabled = list.length <= 1;
+
+  const entries = toEntries(current).length;
+  const over = entries > project.maxEntries;
+  $('stats').innerHTML = `${current.length} beats · ${formatSeconds(current.length)} · <span></span>`;
+  const count = $('stats').querySelector('span');
+  count.textContent = `${entries} / ${project.maxEntries} entries`;
+  count.className = over ? 'over' : '';
+  count.title = 'Notes and pauses in the array. The buzzer indexes them with a uint8_t.';
+
+  const refs = references(current);
+  const original = current.source ? savedBySource[current.source]?.enum : null;
+  const warning = $('refWarning');
+  const renamed = refs.length && original !== current.enum;
+  warning.textContent = renamed ? `⚠ ${original} is used in ${refs.join(', ')}` : '';
+  warning.title = renamed ? 'Renaming it breaks the build until those files are changed too.' : '';
+}
+
+function renderStatus() {
+  const status = $('status');
+  if (!project) return;
+  const dirty = isDirty();
+  const list = problems();
+  if (preview.stale) {
+    status.textContent = 'The files changed on disk: reload';
+    status.className = 'status error';
+  } else if (list.length) {
+    status.textContent = list.length === 1 ? '1 problem' : `${list.length} problems`;
+    status.className = 'status error';
+  } else if (dirty) {
+    status.textContent = 'Unsaved changes';
+    status.className = 'status dirty';
+  } else {
+    status.textContent = 'Saved';
+    status.className = 'status';
+  }
+  $('save').disabled = !dirty || list.length > 0 || preview.stale;
+  $('undo').disabled = !undoStack.length;
+  $('redo').disabled = !redoStack.length;
+  document.title = `${dirty ? '• ' : ''}Melody editor`;
+}
+
+function renderDrawer() {
+  const body = $('drawerBody');
+  $('tabCode').setAttribute('aria-selected', drawerTab === 'code');
+  $('tabDiff').setAttribute('aria-selected', drawerTab === 'diff');
+  $('copy').hidden = drawerTab !== 'code';
+  body.textContent = '';
+  const list = problems();
+  if (list.length) {
+    const ul = document.createElement('ul');
+    ul.className = 'problems';
+    for (const p of list) {
+      const li = document.createElement('li');
+      li.textContent = p;
+      ul.append(li);
+    }
+    body.append(ul);
+  }
+  const pre = document.createElement('pre');
+  if (drawerTab === 'code') {
+    pre.textContent = preview.code;
+  } else if (!preview.diff) {
+    pre.textContent = list.length ? '' : 'No changes to melody.cpp or melody.h.';
+  } else {
+    for (const line of preview.diff.split('\n')) {
+      const span = document.createElement('span');
+      if (line.startsWith('+++') || line.startsWith('---')) span.className = 'diff-file';
+      else if (line.startsWith('+')) span.className = 'diff-add';
+      else if (line.startsWith('-')) span.className = 'diff-del';
+      else if (line.startsWith('@@')) span.className = 'diff-hunk';
+      span.textContent = line + '\n';
+      pre.append(span);
+    }
+  }
+  body.append(pre);
+}
+
+function showRollMessage(text) {
+  const el = $('rollMessage');
+  el.hidden = !text;
+  el.textContent = text || '';
+}
+
+function toast(message, kind = 'ok') {
+  const el = document.createElement('div');
+  el.className = `toast ${kind}`;
+  el.innerHTML = '<span class="msg"></span><button class="small" title="Close">×</button>';
+  el.querySelector('.msg').textContent = message;
+  el.querySelector('button').addEventListener('click', () => el.remove());
+  $('toasts').append(el);
+  if (kind !== 'error') setTimeout(() => el.remove(), 3500);
+}
+
+function setStatus(text, kind) {
+  $('status').textContent = text;
+  $('status').className = `status ${kind || ''}`;
+}
+
+// ---------------------------------------------------------------- rendering: piano roll
+
+const roll = $('roll');
+const spacer = $('spacer');
+const canvas = $('canvas');
+const ctx = canvas.getContext('2d');
+let theme = {};
+let hover = null; // {x, y} over the canvas
+let drag = null;
+let playhead = null; // beat, while playing
+
+function readTheme() {
+  const style = getComputedStyle(document.documentElement);
+  const names = ['roll-bg', 'roll-black', 'grid-beat', 'grid-quarter', 'grid-bar', 'grid-octave', 'outside', 'note',
+    'note-edge', 'note-sel', 'note-ink', 'ghost', 'cursor', 'playhead', 'band', 'band-edge', 'key-white', 'key-black',
+    'key-line', 'key-ink', 'key-hot', 'ruler', 'ruler-ink', 'border', 'muted', 'accent'];
+  theme = Object.fromEntries(names.map((n) => [n.replace(/-(\w)/g, (_, c) => c.toUpperCase()), style.getPropertyValue(`--${n}`).trim()]));
+}
+
+function viewWidth() { return roll.clientWidth; }
+function viewHeight() { return roll.clientHeight; }
+
+function updateSpacer() {
+  const beats = Math.max(current ? Math.max(current.length, lastEnd(current)) : 0, view.cursor) + 64;
+  spacer.style.width = `${Math.max(viewWidth(), KEY_W + beats * view.pxPerBeat)}px`;
+  spacer.style.height = `${Math.max(viewHeight(), RULER_H + tones.length * ROW_H)}px`;
+}
+
+function resizeCanvas() {
+  const dpr = window.devicePixelRatio || 1;
+  const w = viewWidth();
+  const h = viewHeight();
+  canvas.style.width = `${w}px`;
+  canvas.style.height = `${h}px`;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  updateSpacer();
+  draw();
+}
+
+const beatToX = (b) => KEY_W + b * view.pxPerBeat - roll.scrollLeft;
+const xToBeat = (x) => (x - KEY_W + roll.scrollLeft) / view.pxPerBeat;
+const rowOf = (tone) => tones.length - 1 - tone;
+const toneToY = (tone) => RULER_H + rowOf(tone) * ROW_H - roll.scrollTop;
+const yToTone = (y) => clamp(tones.length - 1 - Math.floor((y - RULER_H + roll.scrollTop) / ROW_H), 0, tones.length - 1);
+const snapFloor = (beat) => Math.max(0, Math.floor(beat / view.snap) * view.snap);
+const snapRound = (beat) => Math.max(0, Math.round(beat / view.snap) * view.snap);
+
+// Where a note is drawn, taking an ongoing drag into account
+function shown(n) {
+  if (drag?.type === 'move' && selection.has(n)) {
+    return { start: n.start + drag.dBeats, len: n.len, tone: n.tone + drag.dTone };
+  }
+  if (drag?.type === 'resize' && drag.note === n) return { start: n.start, len: drag.newLen, tone: n.tone };
+  return n;
+}
+
+function hitNote(x, y) {
+  if (!current || x < KEY_W || y < RULER_H) return null;
+  const tone = yToTone(y);
+  for (let i = current.notes.length - 1; i >= 0; i--) {
+    const n = current.notes[i];
+    if (n.tone !== tone) continue;
+    const x0 = beatToX(n.start);
+    const x1 = beatToX(n.start + n.len);
+    if (x >= x0 && x <= x1) return { note: n, edge: x >= x1 - Math.min(6, (x1 - x0) / 3) };
+  }
+  return null;
+}
+
+let drawQueued = false;
+function requestDraw() {
+  if (drawQueued) return;
+  drawQueued = true;
+  requestAnimationFrame(() => { drawQueued = false; draw(); });
+}
+
+function line(x0, y0, x1, y1, color) {
+  ctx.strokeStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1, y1);
+  ctx.stroke();
+}
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, Math.min(r, w / 2, h / 2));
+}
+
+function draw() {
+  const W = viewWidth();
+  const H = viewHeight();
+  ctx.clearRect(0, 0, W, H);
+  if (!current || !tones.length) return;
+  showRollMessage('');
+  ctx.lineWidth = 1;
+  ctx.font = '11px system-ui, sans-serif';
+  ctx.textBaseline = 'middle';
+
+  // Rows
+  ctx.fillStyle = theme.rollBg;
+  ctx.fillRect(0, 0, W, H);
+  const topTone = yToTone(RULER_H);
+  const bottomTone = yToTone(H);
+  for (let t = bottomTone; t <= topTone; t++) {
+    const y = toneToY(t);
+    if (tones[t].black) {
+      ctx.fillStyle = theme.rollBlack;
+      ctx.fillRect(KEY_W, y, W - KEY_W, ROW_H);
+    }
+    if (tones[t].isC) line(KEY_W, Math.round(y + ROW_H) + 0.5, W, Math.round(y + ROW_H) + 0.5, theme.gridOctave);
+  }
+
+  // Beat lines
+  const firstBeat = Math.max(0, Math.floor(xToBeat(KEY_W)));
+  const lastBeat = Math.ceil(xToBeat(W));
+  for (let b = firstBeat; b <= lastBeat; b++) {
+    let color = null;
+    if (b % view.barBeats === 0) color = theme.gridBar;
+    else if (b % 4 === 0 && view.pxPerBeat >= 3) color = theme.gridQuarter;
+    else if (view.pxPerBeat >= 6) color = theme.gridBeat;
+    if (!color) continue;
+    const x = Math.round(beatToX(b)) + 0.5;
+    line(x, RULER_H, x, H, color);
+  }
+
+  // After the end of the melody
+  const endX = beatToX(current.length);
+  if (endX < W) {
+    ctx.fillStyle = theme.outside;
+    ctx.fillRect(Math.max(KEY_W, endX), RULER_H, W, H);
+  }
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(KEY_W, RULER_H, W - KEY_W, H - RULER_H);
+  ctx.clip();
+
+  // Ghost of the note that a click would add
+  if (!drag && hover && hover.x >= KEY_W && hover.y >= RULER_H && !hitNote(hover.x, hover.y)) {
+    const start = snapFloor(xToBeat(hover.x));
+    const tone = yToTone(hover.y);
+    ctx.fillStyle = theme.ghost;
+    roundRect(beatToX(start) + 0.5, toneToY(tone) + 1.5, view.drawLen * view.pxPerBeat - 1, ROW_H - 3, 3);
+    ctx.fill();
+  }
+
+  // Notes, the selected ones on top
+  const order = [...current.notes.filter((n) => !selection.has(n)), ...current.notes.filter((n) => selection.has(n))];
+  for (const n of order) {
+    const s = shown(n);
+    const x = beatToX(s.start);
+    const w = s.len * view.pxPerBeat;
+    if (x > W || x + w < KEY_W) continue;
+    const y = toneToY(s.tone);
+    if (y > H || y + ROW_H < RULER_H) continue;
+    const selected = selection.has(n);
+    ctx.fillStyle = selected ? theme.noteSel : theme.note;
+    roundRect(x + 0.5, y + 1.5, Math.max(2, w - 1), ROW_H - 3, 3);
+    ctx.fill();
+    ctx.strokeStyle = selected ? theme.cursor : theme.noteEdge;
+    ctx.stroke();
+    if (w >= 26) {
+      ctx.fillStyle = theme.noteInk;
+      ctx.fillText(tones[s.tone].label, x + 4, y + ROW_H / 2 + 0.5, w - 6);
+    }
+  }
+
+  // Selection rectangle
+  if (drag?.type === 'band') {
+    const x0 = beatToX(drag.beat0);
+    const y0 = drag.y0World - roll.scrollTop;
+    const x1 = hover.x;
+    const y1 = hover.y;
+    ctx.fillStyle = theme.band;
+    ctx.fillRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0));
+    ctx.strokeStyle = theme.bandEdge;
+    ctx.strokeRect(Math.min(x0, x1) + 0.5, Math.min(y0, y1) + 0.5, Math.abs(x1 - x0), Math.abs(y1 - y0));
+  }
+
+  // Cursor and playhead
+  const cx = Math.round(beatToX(view.cursor)) + 0.5;
+  ctx.setLineDash([4, 3]);
+  line(cx, RULER_H, cx, H, theme.cursor);
+  ctx.setLineDash([]);
+  if (playhead !== null) {
+    const px = Math.round(beatToX(playhead)) + 0.5;
+    ctx.lineWidth = 2;
+    line(px, RULER_H, px, H, theme.playhead);
+    ctx.lineWidth = 1;
+  }
+  ctx.restore();
+
+  drawRuler(W);
+  drawKeyboard(H);
+
+  // Corner: what is under the mouse
+  ctx.fillStyle = theme.ruler;
+  ctx.fillRect(0, 0, KEY_W, RULER_H);
+  line(0, RULER_H - 0.5, KEY_W, RULER_H - 0.5, theme.border);
+  line(KEY_W - 0.5, 0, KEY_W - 0.5, RULER_H, theme.border);
+  if (hover && hover.x >= KEY_W && hover.y >= RULER_H) {
+    ctx.fillStyle = theme.rulerInk;
+    ctx.fillText(tones[yToTone(hover.y)].label, 6, RULER_H / 2, KEY_W - 8);
+  }
+}
+
+function drawRuler(W) {
+  ctx.fillStyle = theme.ruler;
+  ctx.fillRect(KEY_W, 0, W - KEY_W, RULER_H);
+  line(KEY_W, RULER_H - 0.5, W, RULER_H - 0.5, theme.border);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(KEY_W, 0, W - KEY_W, RULER_H);
+  ctx.clip();
+
+  const firstBeat = Math.max(0, Math.floor(xToBeat(KEY_W)));
+  const lastBeat = Math.ceil(xToBeat(W));
+  const labelEvery = Math.max(1, Math.ceil(36 / (view.barBeats * view.pxPerBeat)));
+  for (let b = firstBeat; b <= lastBeat; b++) {
+    const x = Math.round(beatToX(b)) + 0.5;
+    if (b % view.barBeats === 0) {
+      line(x, 4, x, RULER_H, theme.rulerInk);
+      const bar = b / view.barBeats;
+      if (bar % labelEvery === 0) {
+        ctx.fillStyle = theme.rulerInk;
+        ctx.fillText(String(bar + 1), x + 4, 10);
+      }
+    } else if (b % 4 === 0 && view.pxPerBeat >= 3) {
+      line(x, RULER_H - 7, x, RULER_H, theme.rulerInk);
+    } else if (view.pxPerBeat >= 8) {
+      line(x, RULER_H - 3, x, RULER_H, theme.rulerInk);
+    }
+  }
+
+  // End of the melody: a flag to drag
+  const ex = Math.round(beatToX(current.length)) + 0.5;
+  ctx.fillStyle = theme.accent;
+  ctx.beginPath();
+  ctx.moveTo(ex, 3);
+  ctx.lineTo(ex - 9, 3);
+  ctx.lineTo(ex - 9, 13);
+  ctx.lineTo(ex, 17);
+  ctx.closePath();
+  ctx.fill();
+  line(ex, 3, ex, RULER_H, theme.accent);
+
+  // Cursor
+  const cx = Math.round(beatToX(view.cursor)) + 0.5;
+  ctx.fillStyle = theme.cursor;
+  ctx.beginPath();
+  ctx.moveTo(cx - 5, RULER_H - 8);
+  ctx.lineTo(cx + 5, RULER_H - 8);
+  ctx.lineTo(cx, RULER_H - 1);
+  ctx.closePath();
+  ctx.fill();
+  if (playhead !== null) {
+    const px = Math.round(beatToX(playhead)) + 0.5;
+    ctx.lineWidth = 2;
+    line(px, 0, px, RULER_H, theme.playhead);
+    ctx.lineWidth = 1;
+  }
+  ctx.restore();
+}
+
+function drawKeyboard(H) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, RULER_H, KEY_W, H - RULER_H);
+  ctx.clip();
+  ctx.fillStyle = theme.keyWhite;
+  ctx.fillRect(0, RULER_H, KEY_W, H - RULER_H);
+  const hotTone = drag?.type === 'key' ? drag.tone : (hover && hover.y >= RULER_H ? yToTone(hover.y) : null);
+  const topTone = yToTone(RULER_H);
+  const bottomTone = yToTone(H);
+  for (let t = bottomTone; t <= topTone; t++) {
+    const y = toneToY(t);
+    const tone = tones[t];
+    if (t === hotTone) {
+      ctx.fillStyle = theme.keyHot;
+      ctx.fillRect(0, y, KEY_W, ROW_H);
+    } else if (tone.black) {
+      ctx.fillStyle = theme.keyBlack;
+      ctx.fillRect(0, y, KEY_W * 0.62, ROW_H);
+    }
+    // Lines where two white keys meet: B|C and E|F
+    if (tone.isC || tone.isF) line(0, Math.round(y + ROW_H) + 0.5, KEY_W, Math.round(y + ROW_H) + 0.5, theme.keyLine);
+    if (tone.isC || t === hotTone) {
+      ctx.fillStyle = theme.keyInk;
+      ctx.fillText(tone.label, KEY_W - 26, y + ROW_H / 2 + 0.5);
+    }
+  }
+  line(KEY_W - 0.5, RULER_H, KEY_W - 0.5, H, theme.border);
+  ctx.restore();
+}
+
+// Scroll so that the notes of the melody are in view
+function focusMelody() {
+  if (!current) return;
+  const used = current.notes.map((n) => n.tone);
+  const mid = used.length ? (Math.min(...used) + Math.max(...used)) / 2 : (toneIndex.NoteC6 ?? tones.length / 2);
+  updateSpacer();
+  roll.scrollTop = RULER_H + rowOf(mid) * ROW_H - viewHeight() / 2;
+  roll.scrollLeft = 0;
+}
+
+function setCursor(beat) {
+  view.cursor = Math.max(0, beat);
+  requestDraw();
+}
+
+function zoom(factor, anchorX = KEY_W) {
+  const beat = xToBeat(anchorX);
+  view.pxPerBeat = clamp(view.pxPerBeat * factor, 2, 64);
+  updateSpacer();
+  roll.scrollLeft = KEY_W + beat * view.pxPerBeat - anchorX;
+  draw();
+}
+
+// ---------------------------------------------------------------- mouse
+
+function local(e) {
+  const r = canvas.getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+
+function updateCursorStyle(x, y) {
+  let style = 'default';
+  if (!current) {
+    style = 'default';
+  } else if (y < RULER_H && x >= KEY_W) {
+    style = Math.abs(x - beatToX(current.length)) <= 8 ? 'ew-resize' : 'pointer';
+  } else if (x < KEY_W && y >= RULER_H) {
+    style = 'pointer';
+  } else if (x >= KEY_W) {
+    const hit = hitNote(x, y);
+    style = hit ? (hit.edge ? 'ew-resize' : 'grab') : 'crosshair';
+  }
+  if (drag?.type === 'move') style = 'grabbing';
+  canvas.style.cursor = style;
+}
+
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+canvas.addEventListener('pointerdown', (e) => {
+  if (!current) return;
+  const { x, y } = local(e);
+  hover = { x, y };
+  canvas.setPointerCapture(e.pointerId);
+  ensureAudio();
+
+  if (y < RULER_H) {
+    if (x < KEY_W) return;
+    if (Math.abs(x - beatToX(current.length)) <= 8) {
+      drag = { type: 'length', before: snapshot() };
+    } else {
+      drag = { type: 'cursor' };
+      setCursor(snapRound(xToBeat(x)));
+    }
+    return;
+  }
+  if (x < KEY_W) {
+    drag = { type: 'key', tone: yToTone(y) };
+    holdTone(drag.tone);
+    requestDraw();
+    return;
+  }
+
+  const hit = hitNote(x, y);
+  if (e.button === 2) {
+    if (hit) commit(() => deleteNotes([hit.note]));
+    return;
+  }
+  if (e.button !== 0) return;
+  if (hit) {
+    if (e.shiftKey) {
+      if (selection.has(hit.note)) {
+        selection.delete(hit.note);
+        requestDraw();
+        return;
+      }
+      selection.add(hit.note);
+    } else if (!selection.has(hit.note)) {
+      selection = new Set([hit.note]);
+    }
+    setDrawLen(hit.note.len);
+    const before = snapshot();
+    if (hit.edge) {
+      drag = { type: 'resize', note: hit.note, newLen: hit.note.len, before };
+    } else {
+      drag = { type: 'move', beat0: xToBeat(x), tone0: yToTone(y), dBeats: 0, dTone: 0, note: hit.note, before };
+    }
+    beep(hit.note.tone);
+  } else {
+    drag = {
+      type: 'pending', x0: x, y0: y, beat0: xToBeat(x), y0World: y + roll.scrollTop,
+      base: e.shiftKey ? new Set(selection) : new Set(),
+    };
+  }
+  updateCursorStyle(x, y);
+  requestDraw();
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  const { x, y } = local(e);
+  hover = { x, y };
+  if (!drag) {
+    updateCursorStyle(x, y);
+    requestDraw();
+    return;
+  }
+  autoScroll(x, y);
+  dragTo(x, y);
+});
+
+function dragTo(x, y) {
+  switch (drag.type) {
+    case 'cursor':
+      setCursor(snapRound(xToBeat(x)));
+      break;
+    case 'length': {
+      const length = Math.max(1, lastEnd(current), snapRound(xToBeat(x)));
+      if (length !== current.length) {
+        current.length = length;
+        renderProps();
+        updateSpacer();
+      }
+      break;
+    }
+    case 'key': {
+      const tone = yToTone(y);
+      if (tone !== drag.tone) {
+        drag.tone = tone;
+        holdTone(tone);
+      }
+      break;
+    }
+    case 'move': {
+      const sel = selectedSorted();
+      const minStart = sel[0].start;
+      const minTone = Math.min(...sel.map((n) => n.tone));
+      const maxTone = Math.max(...sel.map((n) => n.tone));
+      const dBeats = Math.max(-minStart, Math.round((xToBeat(x) - drag.beat0) / view.snap) * view.snap);
+      const dTone = clamp(yToTone(y) - drag.tone0, -minTone, tones.length - 1 - maxTone);
+      if (dTone !== drag.dTone) beep(drag.note.tone + dTone);
+      drag.dBeats = dBeats;
+      drag.dTone = dTone;
+      break;
+    }
+    case 'resize': {
+      const end = snapRound(xToBeat(x));
+      drag.newLen = Math.max(1, end - drag.note.start);
+      break;
+    }
+    case 'pending':
+      if (Math.hypot(x - drag.x0, y - drag.y0) > 4) drag.type = 'band';
+      else break;
+    // falls through
+    case 'band': {
+      const b0 = Math.min(drag.beat0, xToBeat(x));
+      const b1 = Math.max(drag.beat0, xToBeat(x));
+      const y0 = drag.y0World - roll.scrollTop;
+      const tHigh = yToTone(Math.min(y0, y));
+      const tLow = yToTone(Math.max(y0, y));
+      selection = new Set(drag.base);
+      for (const n of current.notes) {
+        if (n.start < b1 && n.start + n.len > b0 && n.tone >= tLow && n.tone <= tHigh) selection.add(n);
+      }
+      break;
+    }
+  }
+  requestDraw();
+}
+
+// Scroll while dragging near the edges
+let autoScrollFrame = 0;
+function autoScroll(x, y) {
+  cancelAnimationFrame(autoScrollFrame);
+  if (!drag || drag.type === 'key') return;
+  const W = viewWidth();
+  const H = viewHeight();
+  let dx = 0;
+  let dy = 0;
+  if (x > W - 24) dx = 12;
+  else if (x < KEY_W + 12 && drag.type !== 'cursor' && drag.type !== 'length') dx = -12;
+  if (drag.type !== 'cursor' && drag.type !== 'length') {
+    if (y > H - 16) dy = 10;
+    else if (y < RULER_H + 10) dy = -10;
+  }
+  if (!dx && !dy) return;
+  autoScrollFrame = requestAnimationFrame(() => {
+    if (!drag) return;
+    if (dx > 0) updateSpacerFor(xToBeat(W) + 16);
+    roll.scrollLeft += dx;
+    roll.scrollTop += dy;
+    dragTo(x, y);
+    autoScroll(x, y);
+  });
+}
+
+function updateSpacerFor(beat) {
+  const width = KEY_W + beat * view.pxPerBeat;
+  if (width > spacer.offsetWidth) spacer.style.width = `${width}px`;
+}
+
+canvas.addEventListener('pointerup', (e) => endDrag(e, true));
+canvas.addEventListener('pointercancel', (e) => endDrag(e, false));
+canvas.addEventListener('pointerleave', () => {
+  if (!drag) {
+    hover = null;
+    requestDraw();
+  }
+});
+
+function endDrag(e, apply) {
+  cancelAnimationFrame(autoScrollFrame);
+  const d = drag;
+  drag = null;
+  if (!d) return;
+  if (d.type === 'key') releaseTone();
+  if (!apply) {
+    if (d.type === 'length') restore(d.before);
+    requestDraw();
+    return;
+  }
+  switch (d.type) {
+    case 'pending': {
+      const tone = yToTone(d.y0);
+      const note = { start: snapFloor(d.beat0), len: view.drawLen, tone };
+      commit(() => {
+        place([note]);
+        selection = new Set([note]);
+      });
+      beep(tone);
+      break;
+    }
+    case 'move':
+      if (d.dBeats || d.dTone) {
+        pushUndo(d.before);
+        const sel = selectedSorted();
+        for (const n of sel) {
+          n.start += d.dBeats;
+          n.tone += d.dTone;
+        }
+        place(sel);
+      }
+      changed();
+      break;
+    case 'resize':
+      if (d.newLen !== d.note.len) {
+        pushUndo(d.before);
+        d.note.len = d.newLen;
+        place([d.note]);
+        setDrawLen(d.newLen);
+      }
+      changed();
+      break;
+    case 'length':
+      if (snapshot() !== d.before) pushUndo(d.before);
+      changed();
+      break;
+    default:
+      requestDraw();
+  }
+  const { x, y } = local(e);
+  updateCursorStyle(x, y);
+}
+
+roll.addEventListener('scroll', requestDraw);
+roll.addEventListener('wheel', (e) => {
+  if (!(e.ctrlKey || e.metaKey)) return;
+  e.preventDefault();
+  zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15, local(e).x);
+}, { passive: false });
+
+new ResizeObserver(resizeCanvas).observe(roll);
+matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { readTheme(); draw(); });
+
+// ---------------------------------------------------------------- sound
+
+let audio = null;
+let held = null;
+let playing = null;
+
+function ensureAudio() {
+  if (!audio) {
+    const context = new AudioContext();
+    const master = context.createGain();
+    master.gain.value = view.volume * view.volume * 0.4;
+    master.connect(context.destination);
+    audio = { context, master };
+  }
+  if (audio.context.state === 'suspended') audio.context.resume();
+  return audio;
+}
+
+// A square wave, like the buzzer, with short ramps against clicks
+function scheduleTone(freq, start, duration) {
+  const { context, master } = audio;
+  const osc = context.createOscillator();
+  osc.type = 'square';
+  osc.frequency.value = freq;
+  const gain = context.createGain();
+  const ramp = Math.min(0.003, duration / 4);
+  gain.gain.setValueAtTime(0, start);
+  gain.gain.linearRampToValueAtTime(1, start + ramp);
+  gain.gain.setValueAtTime(1, start + duration - ramp);
+  gain.gain.linearRampToValueAtTime(0, start + duration);
+  osc.connect(gain).connect(master);
+  osc.start(start);
+  osc.stop(start + duration + 0.01);
+  osc.addEventListener('ended', () => { osc.done = true; });
+  return osc;
+}
+
+function beep(tone) {
+  if (tone < 0 || tone >= tones.length || playing) return;
+  ensureAudio();
+  scheduleTone(tones[tone].freq, audio.context.currentTime + 0.005, 0.12);
+}
+
+function holdTone(tone) {
+  releaseTone();
+  ensureAudio();
+  const { context, master } = audio;
+  const osc = context.createOscillator();
+  osc.type = 'square';
+  osc.frequency.value = tones[tone].freq;
+  const gain = context.createGain();
+  gain.gain.setValueAtTime(0, context.currentTime);
+  gain.gain.linearRampToValueAtTime(1, context.currentTime + 0.004);
+  osc.connect(gain).connect(master);
+  osc.start();
+  held = { osc, gain };
+}
+
+function releaseTone() {
+  if (!held) return;
+  const now = audio.context.currentTime;
+  held.gain.gain.cancelScheduledValues(now);
+  held.gain.gain.setValueAtTime(held.gain.gain.value, now);
+  held.gain.gain.linearRampToValueAtTime(0, now + 0.01);
+  held.osc.stop(now + 0.02);
+  held = null;
+}
+
+function beatSeconds() {
+  return view.beatMs / 1000;
+}
+
+function startPlay() {
+  if (!current || current.length <= 0) return;
+  ensureAudio();
+  stopPlay();
+  const m = current;
+  const from = view.cursor >= m.length ? 0 : view.cursor;
+  const time = audio.context.currentTime + 0.06;
+  const beat = beatSeconds();
+  playing = { melody: m, beat, pass: { time, from }, passes: [{ time, from }], scheduled: from, end: null, oscs: [] };
+  // A note that started before the cursor plays its rest
+  for (const n of m.notes) {
+    if (n.start < from && n.start + n.len > from) {
+      playing.oscs.push(scheduleTone(tones[n.tone].freq, time, (n.start + n.len - from) * beat));
+    }
+  }
+  schedule();
+  playing.timer = setInterval(schedule, 25);
+  $('play').textContent = '■ Stop';
+  requestAnimationFrame(animate);
+}
+
+function schedule() {
+  const p = playing;
+  if (!p) return;
+  const now = audio.context.currentTime;
+  const horizon = now + 0.25;
+  for (let guard = 0; guard < 1000; guard++) {
+    const length = p.melody.length;
+    const horizonBeat = p.pass.from + (horizon - p.pass.time) / p.beat;
+    const until = Math.min(horizonBeat, length);
+    for (const n of p.melody.notes) {
+      if (n.start >= p.scheduled && n.start < until) {
+        const start = p.pass.time + (n.start - p.pass.from) * p.beat;
+        const len = Math.min(n.start + n.len, length) - n.start;
+        p.oscs.push(scheduleTone(tones[n.tone].freq, start, len * p.beat));
+      }
+    }
+    p.scheduled = Math.max(p.scheduled, until);
+    if (horizonBeat < length) break;
+    // Not in the past, in case the melody was shortened while it played
+    const passEnd = Math.max(now, p.pass.time + (length - p.pass.from) * p.beat);
+    if (!view.loop || length <= 0) {
+      p.end = passEnd;
+      break;
+    }
+    p.pass = { time: passEnd, from: 0 };
+    p.passes.push(p.pass);
+    p.scheduled = 0;
+  }
+  p.oscs = p.oscs.filter((o) => !o.done);
+  if (p.passes.length > 4) p.passes = p.passes.filter((x, i) => i >= p.passes.length - 4);
+  if (p.end !== null && now >= p.end) stopPlay();
+}
+
+function stopPlay() {
+  if (!playing) return;
+  clearInterval(playing.timer);
+  const now = audio.context.currentTime;
+  for (const osc of playing.oscs) {
+    try { osc.stop(now); } catch { /* already stopped */ }
+  }
+  playing = null;
+  playhead = null;
+  $('play').textContent = '▶ Play';
+  requestDraw();
+}
+
+function animate() {
+  if (!playing) return;
+  const now = audio.context.currentTime;
+  let pass = playing.passes[0];
+  for (const p of playing.passes) if (p.time <= now) pass = p;
+  playhead = clamp(pass.from + (now - pass.time) / playing.beat, 0, playing.melody.length);
+  const x = beatToX(playhead);
+  if (x > viewWidth() - 30 || x < KEY_W) roll.scrollLeft = playhead * view.pxPerBeat - (viewWidth() - KEY_W) * 0.25;
+  draw();
+  requestAnimationFrame(animate);
+}
+
+function togglePlay() {
+  if (playing) stopPlay();
+  else startPlay();
+}
+
+// ---------------------------------------------------------------- controls
+
+function setDrawLen(len) {
+  view.drawLen = len;
+  const select = $('drawLen');
+  if (![...select.options].some((o) => Number(o.value) === len)) {
+    const option = new Option(String(len), String(len));
+    option.dataset.extra = '1';
+    select.append(option);
+  }
+  select.value = String(len);
+}
+
+for (const len of DRAW_LENGTHS) $('drawLen').append(new Option(String(len), String(len)));
+$('drawLen').value = String(view.drawLen);
+$('drawLen').addEventListener('change', (e) => { view.drawLen = Number(e.target.value); e.target.blur(); });
+$('snap').addEventListener('change', (e) => { view.snap = Number(e.target.value); e.target.blur(); });
+$('barBeats').addEventListener('input', (e) => {
+  const v = Number(e.target.value);
+  if (v >= 1) { view.barBeats = Math.round(v); requestDraw(); }
+});
+$('beatMs').addEventListener('input', (e) => {
+  const v = Number(e.target.value);
+  if (v >= 10) { view.beatMs = v; renderSidebar(); renderProps(); }
+});
+$('volume').addEventListener('input', (e) => {
+  view.volume = Number(e.target.value);
+  if (audio) audio.master.gain.value = view.volume * view.volume * 0.4;
+});
+$('volume').addEventListener('change', (e) => e.target.blur());
+$('play').addEventListener('click', togglePlay);
+$('loop').addEventListener('click', () => {
+  view.loop = !view.loop;
+  $('loop').setAttribute('aria-pressed', view.loop);
+});
+$('insertSpace').addEventListener('click', () => insertSpace(view.drawLen));
+$('removeSpace').addEventListener('click', () => removeSpace(view.drawLen));
+$('undo').addEventListener('click', undo);
+$('redo').addEventListener('click', redo);
+$('zoomIn').addEventListener('click', () => zoom(1.4));
+$('zoomOut').addEventListener('click', () => zoom(1 / 1.4));
+$('save').addEventListener('click', save);
+$('reload').addEventListener('click', reload);
+$('help').addEventListener('click', () => $('helpDialog').showModal());
+$('moveUp').addEventListener('click', () => moveMelody(-1));
+$('moveDown').addEventListener('click', () => moveMelody(1));
+$('duplicate').addEventListener('click', duplicateMelody);
+$('delete').addEventListener('click', deleteMelody);
+
+// Name fields: one undo step for each time the field has focus
+let nameEditBefore = null;
+for (const [id, field] of [['enumName', 'enum'], ['arrayName', 'array']]) {
+  const input = $(id);
+  input.addEventListener('focus', () => { nameEditBefore = snapshot(); });
+  input.addEventListener('input', () => {
+    if (!current) return;
+    const value = input.value.trim();
+    if (field === 'enum') {
+      // Keep the array name in step when it follows the <enum>_melody pattern
+      const suffix = arraySuffix(groupOf(current).key);
+      if (current.array === current.enum + suffix) current.array = value + suffix;
+    }
+    current[field] = value;
+    renderSidebar();
+    renderProps();
+    renderStatus();
+    schedulePreview();
+  });
+  input.addEventListener('blur', () => {
+    if (nameEditBefore !== null && snapshot() !== nameEditBefore) pushUndo(nameEditBefore);
+    nameEditBefore = null;
+    renderStatus();
+  });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); });
+}
+
+$('length').addEventListener('change', (e) => {
+  const v = Math.round(Number(e.target.value));
+  if (!current || !(v >= 1)) {
+    renderProps();
+    return;
+  }
+  commit(() => { current.length = Math.max(v, lastEnd(current)); });
+});
+
+$('tabCode').addEventListener('click', () => { drawerTab = 'code'; openDrawer(true); renderDrawer(); });
+$('tabDiff').addEventListener('click', () => { drawerTab = 'diff'; openDrawer(true); renderDrawer(); });
+$('toggleDrawer').addEventListener('click', () => openDrawer($('drawer').classList.contains('collapsed')));
+$('copy').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(preview.code);
+    toast(`Copied ${current.array}`);
+  } catch (e) {
+    toast(`Could not copy: ${e.message}`, 'error');
+  }
+});
+
+$('drawerGrip').addEventListener('pointerdown', (e) => {
+  const grip = e.currentTarget;
+  const drawer = $('drawer');
+  const startY = e.clientY;
+  const startHeight = drawer.offsetHeight;
+  grip.setPointerCapture(e.pointerId);
+  const move = (ev) => {
+    drawer.style.height = `${clamp(startHeight - (ev.clientY - startY), 90, window.innerHeight - 260)}px`;
+  };
+  grip.addEventListener('pointermove', move);
+  grip.addEventListener('pointerup', () => grip.removeEventListener('pointermove', move), { once: true });
+});
+
+function openDrawer(open) {
+  $('drawer').classList.toggle('collapsed', !open);
+  $('toggleDrawer').textContent = open ? 'Hide' : 'Show';
+}
+
+// Buttons clicked with the mouse should not keep the focus, so Space plays
+document.addEventListener('click', (e) => {
+  const button = e.target.closest('button');
+  if (button && e.detail > 0) button.blur();
+});
+
+document.addEventListener('keydown', (e) => {
+  const mod = e.ctrlKey || e.metaKey;
+  const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (mod && key === 's') {
+    e.preventDefault();
+    if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+    save();
+    return;
+  }
+  if (e.target.closest('input, select, textarea, dialog') || !current) return;
+  if (e.target.closest('button') && (key === ' ' || key === 'Enter')) return;
+
+  let handled = true;
+  if (mod && key === 'z') {
+    if (e.shiftKey) redo();
+    else undo();
+  } else if (mod && key === 'y') {
+    redo();
+  } else if (mod && key === 'a') {
+    selection = new Set(current.notes);
+    requestDraw();
+  } else if (mod && key === 'c') {
+    copySelection();
+  } else if (mod && key === 'x') {
+    if (copySelection()) commit(() => deleteNotes(selectedSorted()));
+  } else if (mod && key === 'v') {
+    pasteAt(view.cursor);
+  } else if (mod && key === 'd') {
+    duplicateSelection();
+  } else if (mod) {
+    handled = false;
+  } else if (key === ' ') {
+    togglePlay();
+  } else if (key === 'Delete' || key === 'Backspace') {
+    if (selection.size) commit(() => deleteNotes(selectedSorted()));
+  } else if (key === 'Escape') {
+    if (playing) stopPlay();
+    else {
+      selection = new Set();
+      requestDraw();
+    }
+  } else if (key === 'ArrowUp' || key === 'ArrowDown') {
+    transpose((key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 12 : 1));
+  } else if (key === 'ArrowLeft' || key === 'ArrowRight') {
+    const d = (key === 'ArrowRight' ? 1 : -1) * view.snap;
+    if (selection.size) shiftSelection(d);
+    else setCursor(view.cursor + d);
+  } else if (key === 'Home') {
+    setCursor(0);
+    roll.scrollLeft = 0;
+  } else if (key === '?') {
+    $('helpDialog').showModal();
+  } else if (NUMBER_KEY_LENGTHS[key]) {
+    setDrawLen(NUMBER_KEY_LENGTHS[key]);
+  } else {
+    handled = false;
+  }
+  if (handled) e.preventDefault();
+});
+
+window.addEventListener('beforeunload', (e) => {
+  if (isDirty()) e.preventDefault();
+});
+
+readTheme();
+resizeCanvas();
+renderDrawer();
+fetchProject();
+</script>
+</body>
+</html>

@@ -57,6 +57,34 @@ def find_melody_files(project_root):
     return list(lib_path.glob("*/melody.cpp"))
 
 
+def parse_note_arrays(content):
+    """Extract all named Note arrays from C++ source text.
+
+    Returns a dict of {array_name: [(tone_name, beats), ...]}, with every
+    entry of the array, including any terminating {NotePause, 0}.
+    """
+    # Remove block comments
+    content = re.sub(r"/\*.*?\*/", "", content, flags=re.DOTALL)
+    # Remove line comments
+    content = re.sub(r"//[^\n]*", "", content)
+
+    arrays = {}
+    # Match: const Note melody_name[] = { ... };
+    array_pattern = r"const\s+Note\s+(\w+)\s*\[\s*\]\s*=\s*\{(.*?)\};"
+    for m in re.finditer(array_pattern, content, re.DOTALL):
+        name = m.group(1)
+        body = m.group(2)
+
+        notes = []
+        note_pattern = r"\{\s*(\w+)\s*,\s*([\d+\-*/() ]+)\s*\}"
+        for nm in re.finditer(note_pattern, body):
+            notes.append((nm.group(1), eval_int_expr(nm.group(2))))
+
+        arrays[name] = notes
+
+    return arrays
+
+
 def parse_melodies(file_path, tone_map, include_dirs=None):
     """Extract all named melody arrays from a C++ file.
 
@@ -69,25 +97,9 @@ def parse_melodies(file_path, tone_map, include_dirs=None):
     if content is None:
         content = file_path.read_text()
 
-    # Remove block comments
-    content = re.sub(r"/\*.*?\*/", "", content, flags=re.DOTALL)
-    # Remove line comments
-    content = re.sub(r"//[^\n]*", "", content)
-
     melodies = {}
-    # Match: const Note melody_name[] = { ... };
-    array_pattern = r"const\s+Note\s+(\w+)\s*\[\s*\]\s*=\s*\{(.*?)\};"
-    for m in re.finditer(array_pattern, content, re.DOTALL):
-        name = m.group(1)
-        body = m.group(2)
-
-        notes = []
-        note_pattern = r"\{\s*(\w+)\s*,\s*([\d+\-*/() ]+)\s*\}"
-        for nm in re.finditer(note_pattern, body):
-            tone_name = nm.group(1)
-            beats = eval_int_expr(nm.group(2))
-            freq = tone_map.get(tone_name, 0)
-            notes.append((freq, beats))
+    for name, entries in parse_note_arrays(content).items():
+        notes = [(tone_map.get(tone_name, 0), beats) for tone_name, beats in entries]
 
         # Remove trailing end_of_melody sentinel (freq=0, beats=0)
         if notes and notes[-1] == (0, 0):

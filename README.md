@@ -118,6 +118,20 @@ pio run -e application
 
 Then use the programmer to upload the firmware to the device.
 
+### Melodies
+
+The melodies and sound cues are defined in [melody.cpp](./lib/platform-independent/melody.cpp) and [melody.h](./lib/platform-independent/melody.h).
+To edit them in a piano roll, start the melody editor and open the address it prints in a browser:
+
+```bash
+python3 ./scripts/melody-editor.py
+# Melody editor: http://localhost:8765/
+```
+
+You can add, rename, reorder and delete melodies, and play them as the buzzer would.
+Saving writes the code back into `melody.cpp` and `melody.h`; melodies you did not change are left exactly as they were written.
+The editor needs only Python and the C preprocessor (`cpp` or `gcc`).
+
 ## Background
 
 Our kitchen timer is an iteration of [mkdxdx](https://hackaday.io/mkdxdx) project "REST: Kitchen timerREST: Kitchen timer". We wanted to keep the "dial" (rotate-to-set) concept and the 16x16 led matrix but do it with an ATmega328p and a custom PCB.
