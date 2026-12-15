@@ -3,27 +3,11 @@
 
 #include <stdint.h>
 
-enum MelodyType
-{
-    beep,
-    ten_beeps,
-    volume_setting,
-    saw,
-    fur_elise,
-    super_mario,
-    last_christmas,
-    melody_count,
-};
-
-// Short sounds that confirm an action. Kept apart from MelodyType so that
-// they won't show up in the list of selectable melodies.
-enum OtherSound
-{
-    timer_started,
-    timer_stopped,
-    timer_canceled,
-    sound_count,
-};
+// Each melody and sound cue is a file of its own in melodies/, named after
+// its value in the enums. The enums, and the tables in melody.cpp, are made
+// from those files by scripts/melody_source.py: run it after adding or
+// removing a melody file by hand (the melody editor does it when saving).
+#include "melodies/__enums__.h"
 
 enum Tone
 {

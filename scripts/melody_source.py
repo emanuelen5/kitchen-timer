@@ -1,14 +1,39 @@
-"""Read and rewrite the melodies in melody.cpp and melody.h.
+"""Read and rewrite the melodies in lib/platform-independent/melodies/.
 
-Used by the melody editor (melody-editor.py). Loading gives every melody
-as a list of (tone_name, beats). Applying an edited set of melodies
-regenerates only what changed: an array whose notes and name are the same
-as on disk is kept as it was written, comments and macros included.
+Used by the melody editor (melody-editor.py). Run on its own, it brings the
+generated files up to date after adding, deleting or editing melody files by
+hand.
+
+Each melody is a file of its own, melodies/<name>.h:
+
+    #pragma once
+    #include "__init__.h"
+
+    constexpr uint16_t name_beat_ms = BPM(120);
+
+    PROGMEM const Note name_notes[] = {
+        {NoteC6, 4},
+        ...
+        end_of_melody,
+    };
+
+Two files are made from them: melodies/__enums__.h has the MelodyType and
+OtherSound enums (included by melody.h), and melodies/__all__.h includes every
+melody file and defines the tables that melody.cpp reads. __enums__.h also
+keeps the order: a melody file that is not in it yet is added at the end of
+MelodyType, and a name whose file is gone is dropped.
+
+Loading gives every melody as a list of (tone_name, beats). Applying an edited
+set of melodies writes only the files that changed: a melody whose notes are
+the same as on disk keeps its file as it was written, comments and macros
+included.
 """
 
 import difflib
 import hashlib
 import re
+import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -17,11 +42,15 @@ from melody_parser import parse_note_arrays, parse_tone_enum, run_preprocessor
 MELODY_DIR = Path("lib") / "platform-independent"
 CPP_PATH = MELODY_DIR / "melody.cpp"
 H_PATH = MELODY_DIR / "melody.h"
+FOLDER = MELODY_DIR / "melodies"
+ENUMS_PATH = FOLDER / "__enums__.h"
+ALL_PATH = FOLDER / "__all__.h"
 
 PAUSE = "NotePause"
 MAX_BEATS = 255  # Note::beats is a uint8_t
-# Tempos in quarter notes (4 Note::beats) per minute, written as BPM(n) in the
-# melody tables
+# Buzzer::note_index is a uint8_t, and the end_of_melody entry needs an index too
+MAX_ENTRIES = 255
+# Tempos in quarter notes (4 Note::beats) per minute, written as BPM(n)
 MIN_BPM = 10
 MAX_BPM = 500
 DEFAULT_BPM = 120  # for new melodies
@@ -32,21 +61,36 @@ MAX_ENTRY_MS = 32767
 def beat_ms(bpm):
     """Length in ms of one Note::beats at `bpm`, rounded like BPM() in melody.h."""
     return (60000 // 4 + bpm // 2) // bpm
-# Buzzer::note_index is a uint8_t, and the end_of_melody entry needs an index too
-MAX_ENTRIES = 255
 
 
 @dataclass(frozen=True)
 class Group:
     key: str  # used in the JSON model
     label: str
-    enum: str  # enum in melody.h
-    table: str  # Melody table in melody.cpp, in the same order as the enum
+    enum: str  # in __enums__.h
+    count: str  # the enum's last entry, the number of melodies
+    table: str  # in __all__.h
+    comment: str  # above the enum
 
 
 GROUPS = (
-    Group("melodies", "Melodies", "MelodyType", "melodies"),
-    Group("sounds", "Sound cues", "OtherSound", "sounds"),
+    Group(
+        "melodies",
+        "Melodies",
+        "MelodyType",
+        "melody_count",
+        "melodies",
+        "// The melodies to choose from. The device saves the chosen one by its\n// position here.",
+    ),
+    Group(
+        "sounds",
+        "Sound cues",
+        "OtherSound",
+        "sound_count",
+        "sounds",
+        "// Short sounds that confirm an action. Kept apart from MelodyType so that\n"
+        "// they won't show up in the list of selectable melodies.",
+    ),
 )
 
 CPP_KEYWORDS = set(
@@ -66,24 +110,24 @@ OTHER_NAMES = {
     "Note",
     "Tone",
     "Melody",
-    "read_melody",
     "BPM",
+    "STACCATO",
     "end_of_melody",
     "read_note",
+    "read_melody",
     "get_melody",
     "get_other_sound",
     "is_end_of_melody",
     "PROGMEM",
     "pgm_read_word_near",
     "pgm_read_byte_near",
-    "STACCATO",
 }
 
 IDENTIFIER = re.compile(r"[A-Za-z_]\w*\Z")
 
 
 class MelodySourceError(Exception):
-    """melody.cpp or melody.h is not in a shape this module understands."""
+    """The melody files are not in a shape this module understands."""
 
 
 class ValidationError(Exception):
@@ -101,38 +145,32 @@ class Span:
 
 
 @dataclass
-class Table:
-    body: Span  # between the braces
-    names: list  # array names
-    bpms: list  # their tempos
-
-
-@dataclass
-class Enum:
-    body: Span  # between the braces
-    names: list  # without the count entry
-    count_name: str
+class MelodyFile:
+    path: Path  # relative to the project root
+    name: str
+    bpm: int
+    notes: list  # [(tone_name, beats)], without end_of_melody
+    name_spans: list  # of the name in <name>_beat_ms and <name>_notes
+    bpm_span: Span  # of the number in BPM(n)
 
 
 @dataclass
 class Source:
     root: Path
-    cpp_text: str
-    h_text: str
-    cpp_crlf: bool
-    h_crlf: bool
+    texts: dict  # path -> text with \n line endings, of every file read
+    crlf: dict  # path -> whether the file had \r\n line endings
     tones: dict  # tone name -> frequency
-    arrays: dict  # array name -> Span in cpp_text, in file order
-    notes: dict  # array name -> [(tone_name, beats)], without end_of_melody
-    tables: dict  # group key -> Table
-    enums: dict  # group key -> Enum
+    melodies: dict  # group key -> [MelodyFile], in order
+
+    @property
+    def by_name(self):
+        return {m.name: m for group in self.melodies.values() for m in group}
 
     @property
     def version(self):
         digest = hashlib.sha256()
-        digest.update(self.cpp_text.encode())
-        digest.update(b"\0")
-        digest.update(self.h_text.encode())
+        for path in sorted(self.texts):
+            digest.update(path.as_posix().encode() + b"\0" + self.texts[path].encode() + b"\0")
         return digest.hexdigest()[:16]
 
 
@@ -157,131 +195,133 @@ def find_closing_brace(blanked, open_index):
     raise MelodySourceError(f"Unbalanced braces from offset {open_index}")
 
 
-ARRAY_RE = re.compile(
-    r"^[ \t]*(?:PROGMEM[ \t]+)?(?:static[ \t]+)?const[ \t]+Note[ \t]+(\w+)[ \t]*\[[ \t]*\][ \t]*=[ \t]*\{",
-    re.MULTILINE,
-)
-
-
-def find_arrays(text):
-    """Return {name: Span} of every `const Note name[] = {...};` definition.
-
-    A span covers whole lines: from the start of the definition's line to
-    the newline after its `;`.
-    """
+def find_enum(text, group):
+    """The names in an enum of __enums__.h, without its count entry."""
     blanked = blank_comments(text)
-    arrays = {}
-    for m in ARRAY_RE.finditer(blanked):
-        close = find_closing_brace(blanked, m.end() - 1)
-        semicolon = re.compile(r"\s*;").match(blanked, close + 1)
-        if semicolon is None:
-            raise MelodySourceError(f"Expected ';' after the array {m.group(1)}")
-        end = semicolon.end()
-        if text.startswith("\n", end):
-            end += 1
-        arrays[m.group(1)] = Span(m.start(), end)
-    return arrays
-
-
-TABLE_ENTRY_RE = re.compile(r"\{\s*(\w+)\s*,\s*BPM\s*\(\s*(\d+)\s*\)\s*\}")
-
-
-def find_table(text, name):
-    blanked = blank_comments(text)
-    m = re.search(
-        r"^[ \t]*(?:PROGMEM[ \t]+)?(?:static[ \t]+)?const[ \t]+Melody[ \t]+" + name + r"[ \t]*\[[ \t]*\][ \t]*=[ \t]*\{",
-        blanked,
-        re.MULTILINE,
-    )
+    m = re.search(r"\benum[ \t]+" + group.enum + r"\s*\{", blanked)
     if m is None:
-        raise MelodySourceError(f"Could not find the table `const Melody {name}[]` in melody.cpp")
-    close = find_closing_brace(blanked, m.end() - 1)
-    body = blanked[m.end() : close]
-    if TABLE_ENTRY_RE.sub("", body).strip(" \t\n,"):
-        raise MelodySourceError(
-            f"Cannot handle {name}[] in melody.cpp: only entries like {{fur_elise_melody, BPM(120)}} are supported"
-        )
-    entries = TABLE_ENTRY_RE.findall(body)
-    return m.start(), Table(Span(m.end(), close), [n for n, _ in entries], [int(b) for _, b in entries])
-
-
-def find_enum(text, name):
-    blanked = blank_comments(text)
-    m = re.search(r"\benum[ \t]+" + name + r"\s*\{", blanked)
-    if m is None:
-        raise MelodySourceError(f"Could not find `enum {name}` in melody.h")
+        return []
     close = find_closing_brace(blanked, m.end() - 1)
     entries = [e.strip() for e in blanked[m.end() : close].split(",")]
-    entries = [e for e in entries if e]
-    for entry in entries:
-        if not IDENTIFIER.match(entry):
-            raise MelodySourceError(
-                f"Cannot handle the entry `{entry}` in enum {name}: only plain names are supported"
-            )
-    if not entries:
-        raise MelodySourceError(f"enum {name} is empty: expected at least its count entry")
-    return Enum(Span(m.end(), close), entries[:-1], entries[-1])
+    return [e for e in entries if e and e != group.count]
 
 
-def read_text(path):
-    raw = path.read_bytes().decode()
-    return raw.replace("\r\n", "\n"), "\r\n" in raw
+TEMPO_RE = re.compile(r"\bconstexpr\s+uint16_t\s+(\w+)_beat_ms\s*=\s*BPM\s*\(\s*(\d+)\s*\)\s*;")
+NOTES_RE = re.compile(r"\bconst\s+Note\s+(\w+)_notes\s*\[\s*\]\s*=\s*\{")
+
+
+def parse_melody_file(path, text, name):
+    """The tempo of a melody file, and where its name and tempo are in it."""
+    where = path.as_posix()
+    blanked = blank_comments(text)
+    tempo = TEMPO_RE.search(blanked)
+    notes = NOTES_RE.search(blanked)
+    if tempo is None:
+        raise MelodySourceError(f"{where}: expected `constexpr uint16_t {name}_beat_ms = BPM(n);`")
+    if notes is None:
+        raise MelodySourceError(f"{where}: expected `PROGMEM const Note {name}_notes[] = {{...}};`")
+    for found in (tempo, notes):
+        if found.group(1) != name:
+            raise MelodySourceError(f"{where}: expected names starting with {name}_, found {found.group(1)}_")
+    close = find_closing_brace(blanked, notes.end() - 1)
+    if not blanked[notes.end() : close].rstrip(" \t\n,").endswith("end_of_melody"):
+        raise MelodySourceError(f"{where}: {name}_notes[] must end with end_of_melody")
+    name_spans = [Span(m.start(1), m.end(1)) for m in (tempo, notes)]
+    return int(tempo.group(2)), name_spans, Span(tempo.start(2), tempo.end(2))
+
+
+def preprocess(root, paths):
+    """The melody files as the compiler sees them, with macros like STACCATO(N, D) expanded."""
+    with tempfile.TemporaryDirectory() as folder:
+        wrapper = Path(folder) / "melodies.cpp"
+        wrapper.write_text("".join(f'#include "{(root / path).resolve().as_posix()}"\n' for path in paths))
+        # The notes don't need the enums, so a missing __enums__.h can be made again
+        stand_in = Path(folder) / ENUMS_PATH.relative_to(MELODY_DIR)
+        stand_in.parent.mkdir()
+        stand_in.write_text("// Empty stand-in for a missing __enums__.h\n")
+        return run_preprocessor(wrapper, [root / MELODY_DIR, Path(folder)])
 
 
 def load(root):
     """Read the melodies of the project at `root`."""
     root = Path(root)
-    cpp_path, h_path = root / CPP_PATH, root / H_PATH
-    cpp_text, cpp_crlf = read_text(cpp_path)
-    h_text, h_crlf = read_text(h_path)
+    texts, crlf = {}, {}
 
-    tones = parse_tone_enum(h_path)
+    def read(path):
+        raw = (root / path).read_bytes().decode()
+        texts[path] = raw.replace("\r\n", "\n")
+        crlf[path] = "\r\n" in raw
+        return texts[path]
+
+    read(H_PATH)
+    read(CPP_PATH)
+    for path in (ENUMS_PATH, ALL_PATH):
+        if (root / path).is_file():
+            read(path)  # to keep the order, and to see whether they are up to date
+    tones = parse_tone_enum(root / H_PATH)
     if PAUSE not in tones:
         raise MelodySourceError(f"enum Tone in melody.h has no {PAUSE}")
 
-    # Expand macros like STACCATO(N, D) with the real preprocessor
-    preprocessed = run_preprocessor(cpp_path, [h_path.parent])
+    # Every file that is not a __*__.h file is a melody, named after the file
+    files = sorted(p.stem for p in (root / FOLDER).glob("*.h") if not p.name.startswith("__"))
+    for name in files:
+        if not IDENTIFIER.match(name):
+            raise MelodySourceError(f"{(FOLDER / name).as_posix()}.h: a melody file must be named <C++ identifier>.h")
+
+    # In the order of __enums__.h, with new files at the end of the first group
+    names, listed = {}, set()
+    for group in GROUPS:
+        in_enum = find_enum(texts[ENUMS_PATH], group) if ENUMS_PATH in texts else []
+        names[group.key] = [n for n in in_enum if n in files and n not in listed]
+        listed.update(names[group.key])
+    names[GROUPS[0].key] += [n for n in files if n not in listed]
+
+    headers = {}
+    for group in GROUPS:
+        headers[group.key] = []
+        for name in names[group.key]:
+            path = FOLDER / f"{name}.h"
+            headers[group.key].append((path, name, parse_melody_file(path, read(path), name)))
+
+    paths = [path for group in GROUPS for path, _, _ in headers[group.key]]
+    preprocessed = preprocess(root, paths) if paths else ""
     if preprocessed is None:
         raise MelodySourceError(
-            "Could not run the C preprocessor on melody.cpp. Install cpp or gcc and make sure it is on PATH."
+            "Could not run the C preprocessor on the melody files. Install cpp or gcc, and check that they compile."
         )
-    notes = {}
-    for name, entries in parse_note_arrays(preprocessed).items():
-        for tone, _ in entries:
-            if tone not in tones:
-                raise MelodySourceError(f"{name} uses the unknown tone {tone}")
-        end = entries.index((PAUSE, 0)) if (PAUSE, 0) in entries else len(entries)
-        notes[name] = entries[:end]
+    arrays = parse_note_arrays(preprocessed)
 
-    arrays = find_arrays(cpp_text)
-    tables, enums = {}, {}
+    melodies = {}
     for group in GROUPS:
-        _, tables[group.key] = find_table(cpp_text, group.table)
-        enums[group.key] = find_enum(h_text, group.enum)
-        table_names, enum_names = tables[group.key].names, enums[group.key].names
-        if len(table_names) != len(enum_names):
-            raise MelodySourceError(
-                f"{group.table}[] in melody.cpp has {len(table_names)} entries,"
-                f" but enum {group.enum} in melody.h has {len(enum_names)}"
-            )
-        for name in table_names:
-            if name not in arrays or name not in notes:
-                raise MelodySourceError(f"{group.table}[] lists {name}, but there is no array by that name")
+        melodies[group.key] = []
+        for path, name, (bpm, name_spans, bpm_span) in headers[group.key]:
+            entries = arrays.get(f"{name}_notes")
+            if entries is None:
+                raise MelodySourceError(f"Found no notes in {path.as_posix()}")
+            for tone, _ in entries:
+                if tone not in tones:
+                    raise MelodySourceError(f"{path.as_posix()} uses the unknown tone {tone}")
+            end = entries.index((PAUSE, 0)) if (PAUSE, 0) in entries else len(entries)
+            melodies[group.key].append(MelodyFile(path, name, bpm, entries[:end], name_spans, bpm_span))
 
-    return Source(root, cpp_text, h_text, cpp_crlf, h_crlf, tones, arrays, notes, tables, enums)
+    return Source(root, texts, crlf, tones, melodies)
 
 
 def find_references(source):
-    """Return {enum name: [files]} for the melody names used outside melody.h/.cpp."""
-    names = [name for enum in source.enums.values() for name in enum.names]
+    """Return {melody name: [files]} for the melody names used outside the melody files."""
+    names = list(source.by_name)
     if not names:
         return {}
     pattern = re.compile(r"\b(" + "|".join(map(re.escape, names)) + r")\b")
+    folder = (source.root / FOLDER).resolve()
     skip = {(source.root / CPP_PATH).resolve(), (source.root / H_PATH).resolve()}
     references = {}
-    for folder in ("lib", "src", "test", "simulation/src"):
-        for path in sorted((source.root / folder).rglob("*")):
-            if path.suffix not in (".c", ".cpp", ".h") or path.resolve() in skip or not path.is_file():
+    for top in ("lib", "src", "test", "simulation/src"):
+        for path in sorted((source.root / top).rglob("*")):
+            if path.suffix not in (".c", ".cpp", ".h") or not path.is_file():
+                continue
+            resolved = path.resolve()
+            if resolved in skip or folder in resolved.parents:
                 continue
             text = blank_comments(path.read_text(errors="replace"))
             for name in sorted(set(pattern.findall(text))):
@@ -293,15 +333,14 @@ def to_json(source):
     """The model that the editor works on."""
     groups = []
     for group in GROUPS:
-        enum, table = source.enums[group.key], source.tables[group.key]
         groups.append(
             {
                 "key": group.key,
                 "label": group.label,
                 "enum": group.enum,
                 "melodies": [
-                    {"enum": enum_name, "array": array, "bpm": bpm, "notes": [list(n) for n in source.notes[array]]}
-                    for enum_name, array, bpm in zip(enum.names, table.names, table.bpms)
+                    {"enum": m.name, "bpm": m.bpm, "file": m.path.as_posix(), "notes": [list(n) for n in m.notes]}
+                    for m in source.melodies[group.key]
                 ],
             }
         )
@@ -315,9 +354,20 @@ def to_json(source):
         "maxEntries": MAX_ENTRIES,
         "pause": PAUSE,
         "tones": [{"name": n, "freq": f} for f, n in tones],
-        "files": {"cpp": CPP_PATH.as_posix(), "h": H_PATH.as_posix()},
+        "folder": FOLDER.as_posix(),
         "groups": groups,
         "references": find_references(source),
+    }
+
+
+def unchanged_model(source):
+    """The model for the melodies as they are on disk."""
+    return {
+        group.key: [
+            {"enum": m.name, "source": m.name, "bpm": m.bpm, "notes": [list(n) for n in m.notes]}
+            for m in source.melodies[group.key]
+        ]
+        for group in GROUPS
     }
 
 
@@ -343,34 +393,56 @@ def normalize(notes):
     return result
 
 
-def generate_array(name, notes):
-    """C++ code for one melody array, ending with a newline."""
-    lines = [f"PROGMEM const Note {name}[] = {{"]
+def generate_file(name, bpm, notes):
+    """The file of one melody."""
+    lines = [
+        "#pragma once",
+        '#include "__init__.h"',
+        "",
+        f"constexpr uint16_t {name}_beat_ms = BPM({bpm});",
+        "",
+        f"PROGMEM const Note {name}_notes[] = {{",
+    ]
     lines += [f"    {{{tone}, {beats}}}," for tone, beats in normalize(notes)]
     lines += ["    end_of_melody,", "};"]
     return "\n".join(lines) + "\n"
 
 
-def generate_list_body(old_body, items):
-    """New body for a brace list, keeping the comment lines at its top."""
-    lines = old_body.split("\n")[1:]
-    comments = []
-    for line in lines:
-        if not line.strip().startswith("//"):
-            break
-        comments.append(line + "\n")
-    return "\n" + "".join(comments) + "".join(f"    {item},\n" for item in items)
+def generate_all(names):
+    """__all__.h for {group key: [melody name]}."""
+    lines = [
+        "// Made by scripts/melody_source.py from the melody files. Do not edit: run",
+        "// that script instead (the melody editor does it when saving).",
+        "",
+    ]
+    lines += [f'#include "{name}.h"' for group in GROUPS for name in names[group.key]]
+    for group in GROUPS:
+        lines += ["", f"// In the order of {group.enum}", f"PROGMEM const Melody {group.table}[] = {{"]
+        lines += [f"    {{{name}_notes, {name}_beat_ms}}," for name in names[group.key]]
+        lines.append("};")
+    return "\n".join(lines) + "\n"
 
 
-def table_entry(array, bpm):
-    return f"{{{array}, BPM({bpm})}}"
+def generate_enums(names):
+    """__enums__.h for {group key: [melody name]}."""
+    lines = [
+        "// Made by scripts/melody_source.py from the melody files. Do not edit: run",
+        "// that script instead (the melody editor does it when saving). It keeps the",
+        "// order here, adds new melody files at the end of MelodyType and drops the",
+        "// names whose file is gone.",
+        "#pragma once",
+    ]
+    for group in GROUPS:
+        lines += ["", group.comment, f"enum {group.enum}", "{"]
+        lines += [f"    {name}," for name in names[group.key]]
+        lines += [f"    {group.count},", "};"]
+    return "\n".join(lines) + "\n"
 
 
 @dataclass
 class Melody:
     enum: str
-    array: str
-    source: str  # the array it was loaded from, or None if it is new
+    source: str  # the name of the melody it was loaded as, or None if it is new
     notes: list
     bpm: int
 
@@ -379,6 +451,7 @@ def parse_model(source, model):
     """Check the edited melodies sent by the editor: {group key: [melody]}."""
     errors = []
     groups = {}
+    known = source.by_name
     for group in GROUPS:
         melodies = []
         items = model.get(group.key)
@@ -390,16 +463,13 @@ def parse_model(source, model):
             where = f"{group.label} #{index + 1}"
             if not isinstance(item, dict):
                 raise ValidationError([f"{where}: expected an object"])
-            enum_name, array, origin, raw_notes, bpm = (
-                item.get(k) for k in ("enum", "array", "source", "notes", "bpm")
-            )
-            for kind, name in (("enum name", enum_name), ("array name", array)):
-                if not isinstance(name, str) or not IDENTIFIER.match(name):
-                    errors.append(f"{where}: the {kind} {name!r} is not a valid C++ identifier")
+            name, origin, raw_notes, bpm = (item.get(k) for k in ("enum", "source", "notes", "bpm"))
+            if not isinstance(name, str) or not IDENTIFIER.match(name):
+                errors.append(f"{where}: the name {name!r} is not a valid C++ identifier")
             if not (isinstance(bpm, int) and not isinstance(bpm, bool) and MIN_BPM <= bpm <= MAX_BPM):
                 errors.append(f"{where}: the tempo {bpm!r} must be a whole number of BPM from {MIN_BPM} to {MAX_BPM}")
-            if origin is not None and origin not in source.notes:
-                errors.append(f"{where}: unknown source array {origin!r}")
+            if origin is not None and origin not in known:
+                errors.append(f"{where}: unknown source melody {origin!r}")
             notes = []
             if not isinstance(raw_notes, list):
                 errors.append(f"{where}: missing its notes")
@@ -418,45 +488,52 @@ def parse_model(source, model):
                     continue
                 notes.append((entry[0], entry[1]))
             normalized = normalize(notes)
-            name = enum_name if isinstance(enum_name, str) else where
+            label = name if isinstance(name, str) else where
             if not normalized:
-                errors.append(f"{name}: a melody needs a length (at least one note or pause)")
+                errors.append(f"{label}: a melody needs a length (at least one note or pause)")
             if len(normalized) > MAX_ENTRIES:
                 errors.append(
-                    f"{name}: {len(normalized)} notes and pauses is more than the buzzer can index ({MAX_ENTRIES})"
+                    f"{label}: {len(normalized)} notes and pauses is more than the buzzer can index ({MAX_ENTRIES})"
                 )
             if isinstance(bpm, int) and MIN_BPM <= bpm <= MAX_BPM and normalized:
                 longest = max(beats for _, beats in normalized)
                 if longest * beat_ms(bpm) > MAX_ENTRY_MS:
                     errors.append(
-                        f"{name}: a note or pause of {longest} beats is longer than the buzzer can wait for"
+                        f"{label}: a note or pause of {longest} beats is longer than the buzzer can wait for"
                         f" ({MAX_ENTRY_MS / 1000:.1f} s) at {bpm} BPM"
                     )
-            melodies.append(Melody(enum_name, array, origin, notes, bpm))
+            melodies.append(Melody(name, origin, notes, bpm))
         groups[group.key] = melodies
     if errors:
         raise ValidationError(errors)
 
-    # Enum values and arrays share the global namespace
+    # A name is an enum value and the start of two more names, all in the
+    # global namespace, and a file name
     all_melodies = [m for g in GROUPS for m in groups[g.key]]
     reserved = (
         CPP_KEYWORDS
         | OTHER_NAMES
         | set(source.tones)
         | {g.enum for g in GROUPS}
+        | {g.count for g in GROUPS}
         | {g.table for g in GROUPS}
-        | {e.count_name for e in source.enums.values()}
     )
-    listed = {name for t in source.tables.values() for name in t.names}
-    reserved |= set(source.arrays) - listed  # arrays that are not melodies of either list
+    derived = {f"{m.enum}_{suffix}": m.enum for m in all_melodies for suffix in ("notes", "beat_ms")}
     seen = {}
     for melody in all_melodies:
-        for name in (melody.enum, melody.array):
-            if name in reserved:
-                errors.append(f"The name {name} is already used for something else in melody.h/melody.cpp")
-            elif name in seen:
-                errors.append(f"The name {name} is used more than once")
-            seen[name] = True
+        name = melody.enum
+        if name.startswith("_"):
+            errors.append(f"The name {name} starts with _, which is kept for the files that are not melodies")
+        elif name in reserved:
+            errors.append(f"The name {name} is already used for something else in melody.h/melody.cpp")
+        elif name in derived:
+            errors.append(f"The name {name} clashes with the array or tempo of {derived[name]}")
+        elif name in seen:
+            errors.append(f"The name {name} is used more than once")
+        elif name.lower() in {n.lower() for n in seen}:
+            other = next(n for n in seen if n.lower() == name.lower())
+            errors.append(f"The names {other} and {name} differ only in case, so their files would clash on some systems")
+        seen[name] = True
     origins = [m.source for m in all_melodies if m.source is not None]
     for origin in sorted({o for o in origins if origins.count(o) > 1}):
         errors.append(f"More than one melody claims to come from {origin}")
@@ -466,96 +543,87 @@ def parse_model(source, model):
 
 
 def apply_edits(text, edits):
-    """Apply (start, end, replacement) edits that do not overlap."""
-    result = text
-    limit = len(text) + 1
-    for start, end, replacement in sorted(edits, key=lambda e: (e[0], e[1]), reverse=True):
-        if end > limit:
-            raise AssertionError("Overlapping edits")
-        result = result[:start] + replacement + result[end:]
-        limit = start
-    return result
-
-
-def anchor_before_tables(source):
-    """Where to put new arrays when their group has none: above the tables and their comments."""
-    start = min(find_table(source.cpp_text, g.table)[0] for g in GROUPS)
-    lines = source.cpp_text[:start].split("\n")[:-1]
-    while lines and lines[-1].strip().startswith("//"):
-        lines.pop()
-    return sum(len(line) + 1 for line in lines)
+    """Apply (Span, replacement) edits that do not overlap."""
+    for span, replacement in sorted(edits, key=lambda e: e[0].start, reverse=True):
+        text = text[: span.start] + replacement + text[span.end :]
+    return text
 
 
 def apply(source, model):
-    """Return the new (cpp_text, h_text) for the edited melodies.
+    """Return the changes for the edited melodies: {path: new text, or None to delete the file}.
 
     Raises ValidationError if the model cannot be written.
     """
     groups = parse_model(source, model)
-    cpp_edits, h_edits = [], []
-    claimed = {m.source: m for g in GROUPS for m in groups[g.key] if m.source is not None}
-    array_order = list(source.arrays)  # file order
-
+    known = source.by_name
+    changes = {}
     for group in GROUPS:
-        melodies = groups[group.key]
-        originals = [name for name in array_order if name in source.tables[group.key].names]
-        for name in originals:
-            span = source.arrays[name]
-            melody = claimed.get(name)
-            if melody is None:
-                cpp_edits.append((span.start, span.end + source.cpp_text.startswith("\n", span.end), ""))
-            elif melody.array != name or normalize(melody.notes) != normalize(source.notes[name]):
-                cpp_edits.append((span.start, span.end, generate_array(melody.array, melody.notes)))
-
-        new = [m for m in melodies if m.source is None]
-        if new:
-            kept = [name for name in originals if name in claimed]
-            if kept:
-                anchor = source.arrays[kept[-1]].end
-                code = "".join("\n" + generate_array(m.array, m.notes) for m in new)
+        for melody in groups[group.key]:
+            origin = known.get(melody.source) if melody.source is not None else None
+            path = FOLDER / f"{melody.enum}.h"
+            if origin is None or normalize(melody.notes) != normalize(origin.notes):
+                text = generate_file(melody.enum, melody.bpm, melody.notes)
             else:
-                anchor = anchor_before_tables(source)
-                code = "".join(generate_array(m.array, m.notes) + "\n" for m in new)
-            cpp_edits.append((anchor, anchor, code))
+                # Same notes: keep the file as written, comments and all
+                edits = []
+                if melody.bpm != origin.bpm:
+                    edits.append((origin.bpm_span, str(melody.bpm)))
+                if melody.enum != origin.name:
+                    edits += [(span, melody.enum) for span in origin.name_spans]
+                text = apply_edits(source.texts[origin.path], edits)
+            changes[path] = text
 
-        table = source.tables[group.key]
-        entries = [(m.array, m.bpm) for m in melodies]
-        if entries != list(zip(table.names, table.bpms)):
-            old_body = source.cpp_text[table.body.start : table.body.end]
-            items = [table_entry(array, bpm) for array, bpm in entries]
-            cpp_edits.append((table.body.start, table.body.end, generate_list_body(old_body, items)))
+    names = {g.key: [m.enum for m in groups[g.key]] for g in GROUPS}
+    changes[ENUMS_PATH] = generate_enums(names)
+    changes[ALL_PATH] = generate_all(names)
 
-        enum = source.enums[group.key]
-        enum_names = [m.enum for m in melodies]
-        if enum_names != enum.names:
-            old_body = source.h_text[enum.body.start : enum.body.end]
-            body = generate_list_body(old_body, enum_names + [enum.count_name])
-            h_edits.append((enum.body.start, enum.body.end, body))
-
-    return apply_edits(source.cpp_text, cpp_edits), apply_edits(source.h_text, h_edits)
+    # Melodies that were deleted, or renamed to another file
+    for melody in known.values():
+        changes.setdefault(melody.path, None)
+    return {path: text for path, text in changes.items() if text != source.texts.get(path)}
 
 
-def diff(source, cpp_text, h_text):
+def diff(source, changes):
     chunks = []
-    for path, old, new in ((CPP_PATH, source.cpp_text, cpp_text), (H_PATH, source.h_text, h_text)):
-        if old != new:
-            chunks += difflib.unified_diff(
-                old.splitlines(keepends=True),
-                new.splitlines(keepends=True),
-                fromfile=f"a/{path.as_posix()}",
-                tofile=f"b/{path.as_posix()}",
-            )
+    for path in sorted(changes, key=Path.as_posix):
+        old, new = source.texts.get(path), changes[path]
+        chunks += difflib.unified_diff(
+            (old or "").splitlines(keepends=True),
+            (new or "").splitlines(keepends=True),
+            fromfile=f"a/{path.as_posix()}" if old is not None else "/dev/null",
+            tofile=f"b/{path.as_posix()}" if new is not None else "/dev/null",
+        )
     return "".join(chunks)
 
 
-def write(source, cpp_text, h_text):
-    """Write the files that changed; return their paths."""
-    written = []
-    for path, old, new, crlf in (
-        (CPP_PATH, source.cpp_text, cpp_text, source.cpp_crlf),
-        (H_PATH, source.h_text, h_text, source.h_crlf),
-    ):
-        if old != new:
-            (source.root / path).write_bytes((new.replace("\n", "\r\n") if crlf else new).encode())
-            written.append(path.as_posix())
-    return written
+def write(source, changes):
+    """Write the changes; return the paths (written, deleted)."""
+    written, deleted = [], []
+    for path in sorted(changes, key=Path.as_posix):
+        text = changes[path]
+        if text is None:
+            continue
+        crlf = source.crlf.get(path, source.crlf[H_PATH])
+        (source.root / path).write_bytes((text.replace("\n", "\r\n") if crlf else text).encode())
+        written.append(path.as_posix())
+    for path in sorted(changes, key=Path.as_posix):
+        if changes[path] is None:
+            (source.root / path).unlink()
+            deleted.append(path.as_posix())
+    return written, deleted
+
+
+def main():
+    root = Path(__file__).resolve().parent.parent
+    try:
+        source = load(root)
+        written, _ = write(source, apply(source, unchanged_model(source)))
+    except (MelodySourceError, ValidationError) as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+    print("Wrote " + ", ".join(written) if written else "The generated melody files are up to date")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

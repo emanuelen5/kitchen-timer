@@ -283,7 +283,7 @@ dialog p { color: var(--muted); margin: 10px 0 0; }
   <span class="grow"></span>
   <span class="status" id="status">Loading…</span>
   <button id="reload" title="Discard the edits and read the files again">Reload</button>
-  <button id="save" class="primary" title="Write melody.cpp and melody.h (Ctrl+S)" disabled>Save</button>
+  <button id="save" class="primary" title="Write the changed melody files (Ctrl+S)" disabled>Save</button>
   <button id="help" class="icon" title="Mouse and keyboard">?</button>
 </header>
 
@@ -324,9 +324,8 @@ dialog p { color: var(--muted); margin: 10px 0 0; }
     </div>
 
     <div class="bar" id="props" hidden>
-      <label class="field">Enum <input type="text" id="enumName" class="mono" spellcheck="false" autocomplete="off"></label>
-      <label class="field">Array <input type="text" id="arrayName" class="mono" spellcheck="false" autocomplete="off"></label>
-      <label class="field" title="Quarter notes per minute. A quarter note is 4 beats: the lighter grid lines. Written as BPM() in melody.cpp, which rounds a beat to whole milliseconds.">Tempo
+      <label class="field" title="The value in the enum, and the file melodies/<name>.h">Name <input type="text" id="enumName" class="mono" spellcheck="false" autocomplete="off"></label>
+      <label class="field" title="Quarter notes per minute. A quarter note is 4 beats: the lighter grid lines. Written as BPM() in the melody's file, which rounds a beat to whole milliseconds.">Tempo
         <input type="number" id="bpm" step="1"> BPM
       </label>
       <label class="field" title="Total length in beats. Time after the last note is a pause.">Length
@@ -397,12 +396,13 @@ dialog p { color: var(--muted); margin: 10px 0 0; }
     <tr><td>Tempo</td><td>Quarter notes per minute for this melody. A quarter note is 4 beats</td></tr>
     <tr><td>Scale</td><td>Make every note and pause longer (× factor) or shorter (÷ factor, when every note and pause can be divided by it). To change only the speed, change the tempo</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></td><td>Undo, redo</td></tr>
-    <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Save to melody.cpp and melody.h</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Save the changed melody files</td></tr>
     <tr><td><kbd>Ctrl</kbd>+wheel</td><td>Zoom</td></tr>
   </table>
   <p>Notes do not overlap: the buzzer plays one tone at a time, so a note placed over another cuts it.
   Two touching notes of the same tone become one note, because the buzzer plays them as one.
-  Melodies that you have not changed are kept exactly as written in melody.cpp.</p>
+  Melodies that you have not changed are kept exactly as written in their files, and so are the
+  ones where you only changed the name or the tempo.</p>
   <form method="dialog" style="text-align: right; margin-top: 14px"><button>Close</button></form>
 </dialog>
 
@@ -430,7 +430,7 @@ let groups = [];           // [{key, label, enum, melodies: [melody]}]
 let current = null;        // the melody in the piano roll
 let selection = new Set(); // notes of the current melody
 let savedModel = '';       // serialized model as on disk
-let savedBySource = {};    // array name on disk -> {enum, key}
+let savedBySource = {};    // melody name on disk -> {enum, signature}
 let undoStack = [];
 let redoStack = [];
 let clipboard = null;
@@ -453,17 +453,18 @@ function beatMs(bpm) {
   return Math.floor((15000 + Math.floor(bpm / 2)) / bpm);
 }
 
-// A melody: {id, enum, array, source, bpm, notes: [{start, len, tone}], length}
+// A melody: {id, enum, source, bpm, notes: [{start, len, tone}], length}
+// enum is its name, and source the name it was loaded with (null if new).
 // notes are sorted by start and never overlap; tone is an index into tones.
 
-function makeMelody(enumName, array, source, entries, bpm) {
+function makeMelody(enumName, source, entries, bpm) {
   const notes = [];
   let t = 0;
   for (const [name, beats] of entries) {
     if (name !== PAUSE && beats > 0) notes.push({ start: t, len: beats, tone: toneIndex[name] });
     t += beats;
   }
-  const m = { id: nextId++, enum: enumName, array, source, bpm, notes, length: t };
+  const m = { id: nextId++, enum: enumName, source, bpm, notes, length: t };
   mergeTouching(m);
   return m;
 }
@@ -515,13 +516,13 @@ function toEntries(m) {
 function serializeModel() {
   const model = {};
   for (const g of groups) {
-    model[g.key] = g.melodies.map((m) => ({ enum: m.enum, array: m.array, source: m.source, bpm: m.bpm, notes: toEntries(m) }));
+    model[g.key] = g.melodies.map((m) => ({ enum: m.enum, source: m.source, bpm: m.bpm, notes: toEntries(m) }));
   }
   return model;
 }
 
 function melodySignature(m) {
-  return JSON.stringify([m.enum, m.array, m.bpm, toEntries(m)]);
+  return JSON.stringify([m.enum, m.bpm, toEntries(m)]);
 }
 
 function isDirty() {
@@ -582,7 +583,7 @@ function loadProject(data, keepSelection) {
     key: g.key,
     label: g.label,
     enum: g.enum,
-    melodies: g.melodies.map((m) => makeMelody(m.enum, m.array, m.array, m.notes, m.bpm)),
+    melodies: g.melodies.map((m) => makeMelody(m.enum, m.enum, m.notes, m.bpm)),
   }));
   savedModel = JSON.stringify(serializeModel());
   savedBySource = {};
@@ -592,9 +593,9 @@ function loadProject(data, keepSelection) {
   selection = new Set();
   $('bpm').min = data.minBpm;
   $('bpm').max = data.maxBpm;
-  $('files').textContent = `${data.files.cpp} · ${data.files.h.split('/').pop()}`;
+  $('files').textContent = `${data.folder}/`;
   preview = { errors: [], diff: '', code: '', stale: false };
-  const kept = keepSelection && allMelodies().find((m) => m.array === keepSelection);
+  const kept = keepSelection && allMelodies().find((m) => m.enum === keepSelection);
   current = null;
   selectMelody(kept || melodyFromHash() || allMelodies()[0] || null, !kept);
 }
@@ -628,8 +629,12 @@ async function save() {
   $('save').disabled = true;
   const { status, ok, data } = await api('/api/save', { version: project.version, groups: serializeModel() });
   if (ok) {
-    loadProject(data.project, current?.array);
-    toast(data.written.length ? `Saved ${data.written.join(' and ')}` : 'Nothing to save');
+    loadProject(data.project, current?.enum);
+    const files = (paths) => paths.map((path) => path.split('/').pop()).join(', ');
+    const done = [];
+    if (data.written.length) done.push(`saved ${files(data.written)}`);
+    if (data.deleted.length) done.push(`deleted ${files(data.deleted)}`);
+    toast(done.length ? done.join('; ').replace(/^./, (c) => c.toUpperCase()) : 'Nothing to save');
   } else if (status === 409) {
     toast(data.error, 'error');
     preview.stale = true;
@@ -647,7 +652,7 @@ async function reload() {
     toast(data.error, 'error');
     return;
   }
-  loadProject(data, current?.array);
+  loadProject(data, current?.enum);
 }
 
 let previewTimer = 0;
@@ -662,7 +667,7 @@ async function runPreview() {
   const seq = ++previewSeq;
   const body = {
     groups: serializeModel(),
-    selected: current ? { array: current.array, notes: toEntries(current) } : null,
+    selected: current ? { enum: current.enum, bpm: current.bpm, notes: toEntries(current) } : null,
   };
   try {
     const { ok, data } = await api('/api/preview', body);
@@ -910,7 +915,6 @@ function takenNames(except) {
   for (const m of allMelodies()) {
     if (m === except) continue;
     names.add(m.enum);
-    names.add(m.array);
   }
   return names;
 }
@@ -921,17 +925,12 @@ function uniqueName(base, taken) {
   return name;
 }
 
-function arraySuffix(groupKey) {
-  return groupKey === 'sounds' ? '_cue' : '_melody';
-}
-
 function addMelody(groupKey) {
   const g = groups.find((x) => x.key === groupKey);
   const taken = takenNames();
   const enumName = uniqueName(groupKey === 'sounds' ? 'new_sound' : 'new_melody', taken);
-  const array = uniqueName(enumName + arraySuffix(groupKey), taken);
   commit(() => {
-    const m = makeMelody(enumName, array, null, [[PAUSE, 16]], project.defaultBpm);
+    const m = makeMelody(enumName, null, [[PAUSE, 16]], project.defaultBpm);
     g.melodies.push(m);
     current = m;
     selection = new Set();
@@ -946,9 +945,8 @@ function duplicateMelody() {
   const g = groupOf(current);
   const taken = takenNames();
   const enumName = uniqueName(`${current.enum}_copy`, taken);
-  const array = uniqueName(enumName + arraySuffix(g.key), taken);
   commit(() => {
-    const copy = makeMelody(enumName, array, null, toEntries(current), current.bpm);
+    const copy = makeMelody(enumName, null, toEntries(current), current.bpm);
     g.melodies.splice(g.melodies.indexOf(current) + 1, 0, copy);
     current = copy;
     selection = new Set();
@@ -999,12 +997,16 @@ function selectMelody(m, scroll = true) {
   changed();
 }
 
-function nameProblem(m, field) {
-  const name = m[field];
-  if (!IDENTIFIER.test(name)) return `${field === 'enum' ? 'Enum' : 'Array'} name must be a C++ identifier`;
+function nameProblem(m) {
+  const name = m.enum;
+  if (!IDENTIFIER.test(name)) return 'The name must be a C++ identifier';
+  if (name.startsWith('_')) return 'Names starting with _ are kept for the files that are not melodies';
   if (toneIndex[name] !== undefined || name === PAUSE) return `${name} is a tone name`;
   const others = takenNames(m);
-  if (others.has(name) || (field === 'array' && name === m.enum)) return `${name} is already used`;
+  if (others.has(name)) return `${name} is already used`;
+  // It is also a file name, and some file systems ignore case
+  const same = [...others].find((other) => other.toLowerCase() === name.toLowerCase());
+  if (same) return `${name} differs from ${same} only in case`;
   return null;
 }
 
@@ -1016,10 +1018,8 @@ function problems() {
 function localProblems() {
   const problems = [];
   for (const m of allMelodies()) {
-    for (const field of ['enum', 'array']) {
-      const p = nameProblem(m, field);
-      if (p) problems.push(`${m.enum}: ${p}`);
-    }
+    const p = nameProblem(m);
+    if (p) problems.push(`${m.enum}: ${p}`);
   }
   return problems;
 }
@@ -1062,7 +1062,7 @@ function renderSidebar() {
       li.innerHTML = `<span class="idx"></span><span class="names"><b></b><code></code></span><span class="dur"></span><span class="dot"></span>`;
       li.querySelector('.idx').textContent = i;
       li.querySelector('b').textContent = m.enum;
-      li.querySelector('code').textContent = m.array;
+      li.querySelector('code').textContent = `${m.enum}.h`;
       li.querySelector('.dur').textContent = formatSeconds(m, m.length);
       const dot = li.querySelector('.dot');
       if (isMelodyDirty(m)) {
@@ -1081,12 +1081,10 @@ function renderProps() {
   const props = $('props');
   props.hidden = !current;
   if (!current) return;
-  for (const [id, field] of [['enumName', 'enum'], ['arrayName', 'array']]) {
-    const input = $(id);
-    if (document.activeElement !== input) input.value = current[field];
-    input.classList.toggle('invalid', nameProblem(current, field) !== null);
-  }
-  $('nameError').textContent = nameProblem(current, 'enum') || nameProblem(current, 'array') || '';
+  const nameInput = $('enumName');
+  if (document.activeElement !== nameInput) nameInput.value = current.enum;
+  nameInput.classList.toggle('invalid', nameProblem(current) !== null);
+  $('nameError').textContent = nameProblem(current) || '';
   if (document.activeElement !== $('length')) $('length').value = current.length;
   if (document.activeElement !== $('bpm')) $('bpm').value = current.bpm;
   const list = groupOf(current).melodies;
@@ -1164,7 +1162,7 @@ function renderDrawer() {
   if (drawerTab === 'code') {
     pre.textContent = preview.code;
   } else if (!preview.diff) {
-    pre.textContent = list.length ? '' : 'No changes to melody.cpp or melody.h.';
+    pre.textContent = list.length ? '' : 'No changes to the melody files.';
   } else {
     for (const line of preview.diff.split('\n')) {
       const span = document.createElement('span');
@@ -1988,20 +1986,14 @@ $('scaleUp').addEventListener('click', () => scaleMelody(Math.round(Number($('sc
 $('scaleDown').addEventListener('click', () => scaleMelody(Math.round(Number($('scaleFactor').value)), true));
 $('delete').addEventListener('click', deleteMelody);
 
-// Name fields: one undo step for each time the field has focus
+// Name field: one undo step for each time it has focus
 let nameEditBefore = null;
-for (const [id, field] of [['enumName', 'enum'], ['arrayName', 'array']]) {
-  const input = $(id);
+{
+  const input = $('enumName');
   input.addEventListener('focus', () => { nameEditBefore = snapshot(); });
   input.addEventListener('input', () => {
     if (!current) return;
-    const value = input.value.trim();
-    if (field === 'enum') {
-      // Keep the array name in step when it follows the <enum>_melody pattern
-      const suffix = arraySuffix(groupOf(current).key);
-      if (current.array === current.enum + suffix) current.array = value + suffix;
-    }
-    current[field] = value;
+    current.enum = input.value.trim();
     renderSidebar();
     renderProps();
     renderStatus();
@@ -2040,7 +2032,7 @@ $('toggleDrawer').addEventListener('click', () => openDrawer($('drawer').classLi
 $('copy').addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText(preview.code);
-    toast(`Copied ${current.array}`);
+    toast(`Copied ${current.enum}.h`);
   } catch (e) {
     toast(`Could not copy: ${e.message}`, 'error');
   }

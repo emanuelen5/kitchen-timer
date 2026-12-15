@@ -30,8 +30,11 @@ def load_melodies():
     all_melodies = {}
     tempos = {}
     for file_path in melody_files:
-        all_melodies.update(parse_melodies(file_path, tone_map, include_dirs))
-        tempos.update(parse_tempos(file_path.read_text()))
+        # Each melody is in melodies/<name>.h, and its notes are in <name>_notes[]
+        for array, notes in parse_melodies(file_path, tone_map, include_dirs).items():
+            all_melodies[array.removesuffix("_notes")] = notes
+        for melody_file in sorted((file_path.parent / "melodies").glob("*.h")):
+            tempos.update(parse_tempos(melody_file.read_text()))
 
     return all_melodies, tempos
 

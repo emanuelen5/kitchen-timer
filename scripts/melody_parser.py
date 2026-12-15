@@ -86,20 +86,14 @@ def parse_note_arrays(content):
 
 
 def parse_tempos(content):
-    """Extract the tempo of each melody from the Melody tables in C++ source text.
+    """Extract the tempo of each melody from `constexpr uint16_t <name>_beat_ms = BPM(n);` in C++ source text.
 
-    Returns {array_name: bpm} from entries like {fur_elise_melody, BPM(120)}.
+    Returns {melody_name: bpm}.
     """
     content = re.sub(r"/\*.*?\*/", "", content, flags=re.DOTALL)
     content = re.sub(r"//[^\n]*", "", content)
-
-    tempos = {}
-    table_pattern = r"const\s+Melody\s+\w+\s*\[\s*\]\s*=\s*\{(.*?)\};"
-    entry_pattern = r"\{\s*(\w+)\s*,\s*BPM\s*\(\s*(\d+)\s*\)\s*\}"
-    for m in re.finditer(table_pattern, content, re.DOTALL):
-        for name, bpm in re.findall(entry_pattern, m.group(1)):
-            tempos[name] = int(bpm)
-    return tempos
+    pattern = r"\bconstexpr\s+uint16_t\s+(\w+)_beat_ms\s*=\s*BPM\s*\(\s*(\d+)\s*\)"
+    return {name: int(bpm) for name, bpm in re.findall(pattern, content)}
 
 
 def beat_ms(bpm):

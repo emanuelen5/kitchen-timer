@@ -230,23 +230,16 @@ class TestWithPreprocessor:
 
 
 class TestParseTempos:
-    def test_reads_the_tempo_of_each_table_entry(self):
+    def test_reads_the_tempo_of_each_melody(self):
         source = textwrap.dedent("""\
-            // Must match the order of the MelodyType enum
-            PROGMEM const Melody melodies[] = {
-                // Melodies first
-                {beep_melody, BPM(120)},
-                {tune_melody,BPM( 90 )},
-            };
-            /* {old_melody, BPM(60)}, */
-            PROGMEM const Melody sounds[] = {
-                {started_cue, BPM(188)},
-            };
+            constexpr uint16_t tune_beat_ms = BPM(120);
+            constexpr  uint16_t other_beat_ms=BPM( 90 );
+            // constexpr uint16_t old_beat_ms = BPM(60);
         """)
-        assert {"beep_melody": 120, "tune_melody": 90, "started_cue": 188} == parse_tempos(source)
+        assert {"tune": 120, "other": 90} == parse_tempos(source)
 
     def test_ignores_note_arrays(self):
-        source = "PROGMEM const Note beep_melody[] = {\n    {NoteC8, 8},\n    end_of_melody,\n};\n"
+        source = "PROGMEM const Note beep_notes[] = {\n    {NoteC8, 8},\n    end_of_melody,\n};\n"
         assert {} == parse_tempos(source)
 
     def test_beat_ms_rounds_to_whole_milliseconds(self):
