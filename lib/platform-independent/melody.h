@@ -11,6 +11,7 @@ enum MelodyType
     saw,
     fur_elise,
     super_mario,
+    last_christmas,
     melody_count,
 };
 
