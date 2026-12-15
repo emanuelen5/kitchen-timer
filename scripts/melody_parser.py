@@ -85,6 +85,28 @@ def parse_note_arrays(content):
     return arrays
 
 
+def parse_tempos(content):
+    """Extract the tempo of each melody from the Melody tables in C++ source text.
+
+    Returns {array_name: bpm} from entries like {fur_elise_melody, BPM(120)}.
+    """
+    content = re.sub(r"/\*.*?\*/", "", content, flags=re.DOTALL)
+    content = re.sub(r"//[^\n]*", "", content)
+
+    tempos = {}
+    table_pattern = r"const\s+Melody\s+\w+\s*\[\s*\]\s*=\s*\{(.*?)\};"
+    entry_pattern = r"\{\s*(\w+)\s*,\s*BPM\s*\(\s*(\d+)\s*\)\s*\}"
+    for m in re.finditer(table_pattern, content, re.DOTALL):
+        for name, bpm in re.findall(entry_pattern, m.group(1)):
+            tempos[name] = int(bpm)
+    return tempos
+
+
+def beat_ms(bpm):
+    """Length in ms of one Note::beats at `bpm`, rounded like BPM() in melody.h."""
+    return (60000 // 4 + bpm // 2) // bpm
+
+
 def parse_melodies(file_path, tone_map, include_dirs=None):
     """Extract all named melody arrays from a C++ file.
 

@@ -17,10 +17,21 @@ from melody_parser import parse_note_arrays, parse_tone_enum, run_preprocessor
 MELODY_DIR = Path("lib") / "platform-independent"
 CPP_PATH = MELODY_DIR / "melody.cpp"
 H_PATH = MELODY_DIR / "melody.h"
-BUZZER_H_PATH = MELODY_DIR / "buzzer.h"
 
 PAUSE = "NotePause"
 MAX_BEATS = 255  # Note::beats is a uint8_t
+# Tempos in quarter notes (4 Note::beats) per minute, written as BPM(n) in the
+# melody tables
+MIN_BPM = 10
+MAX_BPM = 500
+DEFAULT_BPM = 120  # for new melodies
+# The buzzer counts a time more than this far ahead as already passed
+MAX_ENTRY_MS = 32767
+
+
+def beat_ms(bpm):
+    """Length in ms of one Note::beats at `bpm`, rounded like BPM() in melody.h."""
+    return (60000 // 4 + bpm // 2) // bpm
 # Buzzer::note_index is a uint8_t, and the end_of_melody entry needs an index too
 MAX_ENTRIES = 255
 
@@ -30,7 +41,7 @@ class Group:
     key: str  # used in the JSON model
     label: str
     enum: str  # enum in melody.h
-    table: str  # pointer table in melody.cpp, in the same order as the enum
+    table: str  # Melody table in melody.cpp, in the same order as the enum
 
 
 GROUPS = (
@@ -54,6 +65,9 @@ CPP_KEYWORDS = set(
 OTHER_NAMES = {
     "Note",
     "Tone",
+    "Melody",
+    "read_melody",
+    "BPM",
     "end_of_melody",
     "read_note",
     "get_melody",
@@ -89,7 +103,8 @@ class Span:
 @dataclass
 class Table:
     body: Span  # between the braces
-    names: list
+    names: list  # array names
+    bpms: list  # their tempos
 
 
 @dataclass
@@ -111,7 +126,6 @@ class Source:
     notes: dict  # array name -> [(tone_name, beats)], without end_of_melody
     tables: dict  # group key -> Table
     enums: dict  # group key -> Enum
-    beat_ms: int
 
     @property
     def version(self):
@@ -169,18 +183,26 @@ def find_arrays(text):
     return arrays
 
 
+TABLE_ENTRY_RE = re.compile(r"\{\s*(\w+)\s*,\s*BPM\s*\(\s*(\d+)\s*\)\s*\}")
+
+
 def find_table(text, name):
     blanked = blank_comments(text)
     m = re.search(
-        r"^[ \t]*(?:static[ \t]+)?const[ \t]+Note[ \t]*\*[ \t]*" + name + r"[ \t]*\[[ \t]*\][ \t]*=[ \t]*\{",
+        r"^[ \t]*(?:PROGMEM[ \t]+)?(?:static[ \t]+)?const[ \t]+Melody[ \t]+" + name + r"[ \t]*\[[ \t]*\][ \t]*=[ \t]*\{",
         blanked,
         re.MULTILINE,
     )
     if m is None:
-        raise MelodySourceError(f"Could not find the table `const Note *{name}[]` in melody.cpp")
+        raise MelodySourceError(f"Could not find the table `const Melody {name}[]` in melody.cpp")
     close = find_closing_brace(blanked, m.end() - 1)
-    names = re.findall(r"\w+", blanked[m.end() : close])
-    return m.start(), Table(Span(m.end(), close), names)
+    body = blanked[m.end() : close]
+    if TABLE_ENTRY_RE.sub("", body).strip(" \t\n,"):
+        raise MelodySourceError(
+            f"Cannot handle {name}[] in melody.cpp: only entries like {{fur_elise_melody, BPM(120)}} are supported"
+        )
+    entries = TABLE_ENTRY_RE.findall(body)
+    return m.start(), Table(Span(m.end(), close), [n for n, _ in entries], [int(b) for _, b in entries])
 
 
 def find_enum(text, name):
@@ -246,14 +268,7 @@ def load(root):
             if name not in arrays or name not in notes:
                 raise MelodySourceError(f"{group.table}[] lists {name}, but there is no array by that name")
 
-    beat_ms = 80
-    buzzer_h = root / BUZZER_H_PATH
-    if buzzer_h.exists():
-        m = re.search(r"\bbeat_ms\s*=\s*(\d+)", buzzer_h.read_text())
-        if m:
-            beat_ms = int(m.group(1))
-
-    return Source(root, cpp_text, h_text, cpp_crlf, h_crlf, tones, arrays, notes, tables, enums, beat_ms)
+    return Source(root, cpp_text, h_text, cpp_crlf, h_crlf, tones, arrays, notes, tables, enums)
 
 
 def find_references(source):
@@ -285,15 +300,17 @@ def to_json(source):
                 "label": group.label,
                 "enum": group.enum,
                 "melodies": [
-                    {"enum": enum_name, "array": array, "notes": [list(n) for n in source.notes[array]]}
-                    for enum_name, array in zip(enum.names, table.names)
+                    {"enum": enum_name, "array": array, "bpm": bpm, "notes": [list(n) for n in source.notes[array]]}
+                    for enum_name, array, bpm in zip(enum.names, table.names, table.bpms)
                 ],
             }
         )
     tones = sorted(((f, n) for n, f in source.tones.items() if n != PAUSE))
     return {
         "version": source.version,
-        "beatMs": source.beat_ms,
+        "minBpm": MIN_BPM,
+        "maxBpm": MAX_BPM,
+        "defaultBpm": DEFAULT_BPM,
         "maxBeats": MAX_BEATS,
         "maxEntries": MAX_ENTRIES,
         "pause": PAUSE,
@@ -334,7 +351,7 @@ def generate_array(name, notes):
     return "\n".join(lines) + "\n"
 
 
-def generate_list_body(old_body, names):
+def generate_list_body(old_body, items):
     """New body for a brace list, keeping the comment lines at its top."""
     lines = old_body.split("\n")[1:]
     comments = []
@@ -342,7 +359,11 @@ def generate_list_body(old_body, names):
         if not line.strip().startswith("//"):
             break
         comments.append(line + "\n")
-    return "\n" + "".join(comments) + "".join(f"    {name},\n" for name in names)
+    return "\n" + "".join(comments) + "".join(f"    {item},\n" for item in items)
+
+
+def table_entry(array, bpm):
+    return f"{{{array}, BPM({bpm})}}"
 
 
 @dataclass
@@ -351,6 +372,7 @@ class Melody:
     array: str
     source: str  # the array it was loaded from, or None if it is new
     notes: list
+    bpm: int
 
 
 def parse_model(source, model):
@@ -368,10 +390,14 @@ def parse_model(source, model):
             where = f"{group.label} #{index + 1}"
             if not isinstance(item, dict):
                 raise ValidationError([f"{where}: expected an object"])
-            enum_name, array, origin, raw_notes = (item.get(k) for k in ("enum", "array", "source", "notes"))
+            enum_name, array, origin, raw_notes, bpm = (
+                item.get(k) for k in ("enum", "array", "source", "notes", "bpm")
+            )
             for kind, name in (("enum name", enum_name), ("array name", array)):
                 if not isinstance(name, str) or not IDENTIFIER.match(name):
                     errors.append(f"{where}: the {kind} {name!r} is not a valid C++ identifier")
+            if not (isinstance(bpm, int) and not isinstance(bpm, bool) and MIN_BPM <= bpm <= MAX_BPM):
+                errors.append(f"{where}: the tempo {bpm!r} must be a whole number of BPM from {MIN_BPM} to {MAX_BPM}")
             if origin is not None and origin not in source.notes:
                 errors.append(f"{where}: unknown source array {origin!r}")
             notes = []
@@ -399,7 +425,14 @@ def parse_model(source, model):
                 errors.append(
                     f"{name}: {len(normalized)} notes and pauses is more than the buzzer can index ({MAX_ENTRIES})"
                 )
-            melodies.append(Melody(enum_name, array, origin, notes))
+            if isinstance(bpm, int) and MIN_BPM <= bpm <= MAX_BPM and normalized:
+                longest = max(beats for _, beats in normalized)
+                if longest * beat_ms(bpm) > MAX_ENTRY_MS:
+                    errors.append(
+                        f"{name}: a note or pause of {longest} beats is longer than the buzzer can wait for"
+                        f" ({MAX_ENTRY_MS / 1000:.1f} s) at {bpm} BPM"
+                    )
+            melodies.append(Melody(enum_name, array, origin, notes, bpm))
         groups[group.key] = melodies
     if errors:
         raise ValidationError(errors)
@@ -486,10 +519,11 @@ def apply(source, model):
             cpp_edits.append((anchor, anchor, code))
 
         table = source.tables[group.key]
-        arrays = [m.array for m in melodies]
-        if arrays != table.names:
+        entries = [(m.array, m.bpm) for m in melodies]
+        if entries != list(zip(table.names, table.bpms)):
             old_body = source.cpp_text[table.body.start : table.body.end]
-            cpp_edits.append((table.body.start, table.body.end, generate_list_body(old_body, arrays)))
+            items = [table_entry(array, bpm) for array, bpm in entries]
+            cpp_edits.append((table.body.start, table.body.end, generate_list_body(old_body, items)))
 
         enum = source.enums[group.key]
         enum_names = [m.enum for m in melodies]

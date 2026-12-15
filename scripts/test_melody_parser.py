@@ -2,7 +2,7 @@ import shutil
 import textwrap
 
 import pytest
-from melody_parser import eval_int_expr, parse_melodies, parse_tone_enum
+from melody_parser import beat_ms, eval_int_expr, parse_melodies, parse_tempos, parse_tone_enum
 
 HAS_CPP = shutil.which("cpp") is not None or shutil.which("gcc") is not None
 
@@ -227,3 +227,29 @@ class TestWithPreprocessor:
             (0, 1),
             (4186, 8),
         ] == melodies["test_melody"]
+
+
+class TestParseTempos:
+    def test_reads_the_tempo_of_each_table_entry(self):
+        source = textwrap.dedent("""\
+            // Must match the order of the MelodyType enum
+            PROGMEM const Melody melodies[] = {
+                // Melodies first
+                {beep_melody, BPM(120)},
+                {tune_melody,BPM( 90 )},
+            };
+            /* {old_melody, BPM(60)}, */
+            PROGMEM const Melody sounds[] = {
+                {started_cue, BPM(188)},
+            };
+        """)
+        assert {"beep_melody": 120, "tune_melody": 90, "started_cue": 188} == parse_tempos(source)
+
+    def test_ignores_note_arrays(self):
+        source = "PROGMEM const Note beep_melody[] = {\n    {NoteC8, 8},\n    end_of_melody,\n};\n"
+        assert {} == parse_tempos(source)
+
+    def test_beat_ms_rounds_to_whole_milliseconds(self):
+        assert 125 == beat_ms(120)
+        assert 80 == beat_ms(188)
+        assert 79 == beat_ms(190)

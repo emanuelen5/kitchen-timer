@@ -221,24 +221,25 @@ PROGMEM const Note canceled_cue[] = {
     end_of_melody,
 };
 
-// Must match the order of the MelodyType enum
-const Note *melodies[] = {
+// Must match the order of the MelodyType enum. Each melody with its tempo in
+// quarter notes (4 Note::beats) per minute.
+PROGMEM const Melody melodies[] = {
     // Melodies first
-    beep_melody,
-    ten_beeps_melody,
-    volume_setting_melody,
-    saw_melody,
-    fur_elise_melody,
-    super_mario_melody,
-    last_christmas_melody,
+    {beep_melody, BPM(188)},
+    {ten_beeps_melody, BPM(188)},
+    {volume_setting_melody, BPM(188)},
+    {saw_melody, BPM(188)},
+    {fur_elise_melody, BPM(188)},
+    {super_mario_melody, BPM(188)},
+    {last_christmas_melody, BPM(188)},
 };
 
 // Must match the order of OtherSound enum
-const Note *sounds[] = {
+PROGMEM const Melody sounds[] = {
     // Sound cues start here
-    started_cue,
-    stopped_cue,
-    canceled_cue,
+    {started_cue, BPM(188)},
+    {stopped_cue, BPM(188)},
+    {canceled_cue, BPM(188)},
 };
 
 const Note read_note(const Note *melody, uint8_t index)
@@ -250,22 +251,31 @@ const Note read_note(const Note *melody, uint8_t index)
     return note;
 }
 
-const Note *get_melody(MelodyType melody)
+static Melody read_melody(const Melody *table, uint8_t index)
+{
+    Melody melody = {
+        (const Note *)pgm_read_word_near(&table[index].notes),
+        pgm_read_word_near(&table[index].beat_ms),
+    };
+    return melody;
+}
+
+Melody get_melody(MelodyType melody)
 {
     if (melody >= melody_count)
     {
-        return melodies[0]; // default to beep melody if invalid melody type
+        return read_melody(melodies, 0); // default to beep melody if invalid melody type
     }
-    return melodies[melody];
+    return read_melody(melodies, melody);
 }
 
-const Note *get_other_sound(OtherSound sound)
+Melody get_other_sound(OtherSound sound)
 {
     if (sound >= sound_count)
     {
-        return sounds[0];
+        return read_melody(sounds, 0);
     }
-    return sounds[sound];
+    return read_melody(sounds, sound);
 }
 
 bool is_end_of_melody(const Note *note)

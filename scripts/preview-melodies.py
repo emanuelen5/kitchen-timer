@@ -3,7 +3,8 @@ import argparse
 import sys
 from pathlib import Path
 
-from melody_parser import find_melody_files, parse_melodies, parse_tone_enum
+from melody_parser import beat_ms as sixteenth_ms
+from melody_parser import find_melody_files, parse_melodies, parse_tempos, parse_tone_enum
 from pydub import AudioSegment
 from pydub.generators import Sine, Square
 from pydub.playback import play
@@ -27,10 +28,12 @@ def load_melodies():
     include_dirs = [header_path.parent]
 
     all_melodies = {}
+    tempos = {}
     for file_path in melody_files:
         all_melodies.update(parse_melodies(file_path, tone_map, include_dirs))
+        tempos.update(parse_tempos(file_path.read_text()))
 
-    return all_melodies
+    return all_melodies, tempos
 
 
 def make_tick(beat_ms):
@@ -68,7 +71,7 @@ def play_melody(notes, beat_ms=150, tick: None | int = None):
 
 
 def main():
-    all_melodies = load_melodies()
+    all_melodies, tempos = load_melodies()
     melody_names = list(all_melodies.keys())
 
     parser = argparse.ArgumentParser(description="Preview kitchen timer melodies")
@@ -80,8 +83,8 @@ def main():
     parser.add_argument(
         "--bpm",
         type=int,
-        default=100,
-        help="Tempo in beats per minute (default: 100)",
+        default=None,
+        help="Tempo in quarter notes per minute (default: the melody's own, or 100)",
     )
     parser.add_argument(
         "--start",
@@ -124,17 +127,20 @@ def main():
                 break
         notes = notes[start_idx:end_idx]
 
-    # 4/4 th time signature
-    beat_ms = 60_000 / 4 // args.bpm
+    # A beat of the notes is a sixteenth note, rounded to whole ms like on the device
+    bpm = args.bpm if args.bpm is not None else tempos.get(args.melody, 100)
+    if bpm <= 0:
+        parser.error("--bpm must be positive")
+    note_ms = sixteenth_ms(bpm)
     end_beat = args.start + args.beats if args.beats is not None else None
     range_str = (
         f" (beats {args.start}:{end_beat})"
         if args.start > 0 or args.beats is not None
         else ""
     )
-    print(f"Playing {args.melody} at {args.bpm} BPM{range_str}...")
+    print(f"Playing {args.melody} at {bpm} BPM{range_str}...")
     try:
-        play_melody(notes, beat_ms=beat_ms, tick=args.tick)
+        play_melody(notes, beat_ms=note_ms, tick=args.tick)
     except KeyboardInterrupt:
         print("\nPlayback stopped.")
 
