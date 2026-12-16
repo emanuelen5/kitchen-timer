@@ -98,9 +98,24 @@ struct Melody
     uint16_t beat_ms;  // Length of one Note::beats, from BPM()
 };
 
+// A set of melodies: bit n is MelodyType n
+typedef uint16_t MelodySet;
+static_assert(melody_count <= 16, "A MelodySet has a bit for each MelodyType");
+constexpr MelodySet all_melodies = (MelodySet)((1UL << melody_count) - 1);
+
+constexpr MelodySet melody_set_of(MelodyType melody)
+{
+    return (MelodySet)(1U << melody);
+}
+
 const Note read_note(const Note *melody, uint8_t index);
 Melody get_melody(MelodyType melody);
 Melody get_other_sound(OtherSound cue);
 bool is_end_of_melody(const Note* note);
+
+// One of the melodies in `melodies` (the first melody if there are none),
+// chosen by `random`. Over `random` from 0 up, it goes through them in the
+// order of MelodyType and starts over, so each is as likely as the others.
+MelodyType pick_melody(MelodySet melodies, uint16_t random);
 
 #endif // LIB_MELODY_H

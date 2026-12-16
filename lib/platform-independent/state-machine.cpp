@@ -21,6 +21,25 @@ void state_machine_t::set_ringing_display(ringing_display_t new_ringing_display)
     this->millis_of_ringing_display_change = millis();
 }
 
+// For a ringing timer: opens what is most like the time it shows. That is the
+// time it was set to, to be started again or changed first, or a stopwatch
+// that carries on from the overdue or total time.
+void state_machine_t::open_what_is_shown()
+{
+    if (this->ringing_display == SHOW_TARGET_TIME)
+    {
+        this->timer.elapsed_time = 0;
+        this->set_state(SET_TIME);
+        return;
+    }
+
+    const uint16_t shown_time = this->get_ringing_display_time();
+    this->timer.reset();
+    this->timer.elapsed_time = shown_time;
+    this->is_stopwatch = true;
+    this->set_state(RUNNING);
+}
+
 void state_machine_t::reset()
 {
     this->timer.reset();
@@ -217,7 +236,9 @@ void state_machine_t::handle_event(event_t event)
             this->timer.increment_elapsed_time();
             if (!this->is_stopwatch && this->timer.is_finished())
             {
-                this->ringing_display = SHOW_TOTAL_TIME;
+                // So that a press to silence it doesn't leave a stopwatch
+                // running, which would keep the device from sleeping
+                this->ringing_display = SHOW_TARGET_TIME;
                 this->showing_ringing_display_label = false;
                 this->set_state(RINGING);
             }
@@ -258,16 +279,24 @@ void state_machine_t::handle_event(event_t event)
         switch (event)
         {
         case SINGLE_PRESS:
+            this->open_what_is_shown();
+            break;
+
         case LONG_PRESS:
             this->reset();
             break;
-        case CW_ROTATION:
-        case CW_ROTATION_FAST:
+
+        // Runs it again from the start, with the same time
+        case DOUBLE_PRESS:
+            this->timer.elapsed_time = 0;
+            this->set_state(RUNNING);
+            break;
+
+        case CW_PRESSED_ROTATION:
             this->set_ringing_display((ringing_display_t)((this->ringing_display + 1) % RINGING_DISPLAY_COUNT));
             break;
 
-        case CCW_ROTATION:
-        case CCW_ROTATION_FAST:
+        case CCW_PRESSED_ROTATION:
             this->set_ringing_display((ringing_display_t)((this->ringing_display + RINGING_DISPLAY_COUNT - 1) % RINGING_DISPLAY_COUNT));
             break;
 

@@ -406,6 +406,7 @@ class TestValidation:
             (dict(enum="NoteC4"), "already used for something else"),
             (dict(enum="delete"), "already used for something else"),
             (dict(enum="BPM"), "already used for something else"),
+            (dict(enum="pick_melody"), "already used for something else"),
             (dict(notes=[]), "needs a length"),
             (dict(notes=[["NoteX", 1]]), "invalid note"),
             (dict(notes=[["NoteC4", -1]]), "invalid note"),
@@ -434,6 +435,14 @@ class TestValidation:
         model = model_of(source)
         model["sounds"] = []
         with pytest.raises(ms.ValidationError, match="at least one"):
+            ms.apply(source, model)
+
+    def test_too_many_melodies(self, root):
+        source = ms.load(root)
+        model = model_of(source)
+        beep = melody(model, "beep")
+        model["melodies"] = [dict(beep, enum=f"m{i}", source=None) for i in range(ms.MAX_MELODIES + 1)]
+        with pytest.raises(ms.ValidationError, match=f"at most {ms.MAX_MELODIES}"):
             ms.apply(source, model)
 
 

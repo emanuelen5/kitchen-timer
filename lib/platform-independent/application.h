@@ -34,7 +34,8 @@ struct application_t
     Buzzer buzzer;
     PowerSave power_save;
     uint8_t brightness; // [0, 0xf]
-    MelodyType selected_melody;
+    MelodySet ringing_melodies;  // A ringing timer plays one of these, at random
+    MelodyType melody_in_picker; // The one shown in MELODY_SELECT_VIEW
     battery_measurement_t battery_measurement;
     bool showing_low_battery_warning;
     uint16_t millis_of_low_battery_warning;
