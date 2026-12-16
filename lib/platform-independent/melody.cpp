@@ -54,3 +54,26 @@ bool is_end_of_melody(const Note *note)
 {
     return note->pitch == NotePause && note->beats == 0;
 }
+
+MelodyType pick_melody(MelodySet melodies, uint16_t random)
+{
+    uint8_t count = 0;
+    for (uint8_t i = 0; i < melody_count; i++)
+    {
+        if (melodies & melody_set_of((MelodyType)i))
+            count++;
+    }
+    if (count == 0)
+        return (MelodyType)0;
+
+    uint8_t skip = random % count;
+    for (uint8_t i = 0; i < melody_count; i++)
+    {
+        if (!(melodies & melody_set_of((MelodyType)i)))
+            continue;
+        if (skip == 0)
+            return (MelodyType)i;
+        skip--;
+    }
+    return (MelodyType)0; // Not reached
+}

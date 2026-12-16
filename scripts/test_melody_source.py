@@ -406,6 +406,7 @@ class TestValidation:
             (dict(enum="NoteC4"), "already used for something else"),
             (dict(enum="delete"), "already used for something else"),
             (dict(enum="BPM"), "already used for something else"),
+            (dict(enum="pick_melody"), "already used for something else"),
             (dict(notes=[]), "needs a length"),
             (dict(notes=[["NoteX", 1]]), "invalid note"),
             (dict(notes=[["NoteC4", -1]]), "invalid note"),
