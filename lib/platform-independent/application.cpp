@@ -572,11 +572,12 @@ void application_t::handle_event(event_t event)
                 this->settings_menu.current_menu_position = BRIGHTNESS;
                 this->current_view = SETTINGS_MENU_VIEW;
             }
-            else if (event == CW_PRESSED_ROTATION)
+            // A ringing timer uses it to choose what it shows
+            else if (event == CW_PRESSED_ROTATION && active_sm->state != RINGING)
             {
                 this->select_next_state_machine();
             }
-            else if (event == CCW_PRESSED_ROTATION)
+            else if (event == CCW_PRESSED_ROTATION && active_sm->state != RINGING)
             {
                 this->select_previous_state_machine();
             }

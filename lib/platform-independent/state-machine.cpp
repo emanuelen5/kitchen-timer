@@ -261,13 +261,11 @@ void state_machine_t::handle_event(event_t event)
         case LONG_PRESS:
             this->reset();
             break;
-        case CW_ROTATION:
-        case CW_ROTATION_FAST:
+        case CW_PRESSED_ROTATION:
             this->set_ringing_display((ringing_display_t)((this->ringing_display + 1) % RINGING_DISPLAY_COUNT));
             break;
 
-        case CCW_ROTATION:
-        case CCW_ROTATION_FAST:
+        case CCW_PRESSED_ROTATION:
             this->set_ringing_display((ringing_display_t)((this->ringing_display + RINGING_DISPLAY_COUNT - 1) % RINGING_DISPLAY_COUNT));
             break;
 

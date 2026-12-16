@@ -228,14 +228,43 @@ void test_starting_a_timer_while_another_rings_doesnt_silence_it(void)
     TEST_ASSERT_EQUAL(RINGING, app.state_machines[0].get_state());
     TEST_ASSERT_FALSE(app.buzzer.is_finished());
 
-    app.handle_event(CW_PRESSED_ROTATION);
-    TEST_ASSERT_EQUAL(1, app.current_active_sm);
+    // Holding and turning doesn't leave a ringing timer, so select the other
+    // one directly
+    app.current_active_sm = 1;
     tone_count = 0;
     app.handle_event(SINGLE_PRESS);
     app.service();
     TEST_ASSERT_EQUAL(RUNNING, app.state_machines[1].get_state());
     TEST_ASSERT_EQUAL(0, tone_count);
     TEST_ASSERT_FALSE(app.buzzer.is_finished());
+}
+
+void test_holding_and_turning_selects_another_timer(void)
+{
+    app.state_machines[0].timer.original_time = 10;
+    app.state_machines[1].timer.original_time = 10;
+    app.handle_event(CW_PRESSED_ROTATION);
+    TEST_ASSERT_EQUAL(1, app.current_active_sm);
+    app.handle_event(CCW_PRESSED_ROTATION);
+    TEST_ASSERT_EQUAL(0, app.current_active_sm);
+}
+
+void test_holding_and_turning_a_ringing_timer_changes_what_it_shows(void)
+{
+    app.state_machines[0].timer.original_time = 1;
+    app.state_machines[1].timer.original_time = 10;
+    app.handle_event(SINGLE_PRESS);
+    app.handle_event(SECOND_TICK);
+    TEST_ASSERT_EQUAL(RINGING, active_sm()->get_state());
+    const ringing_display_t shown = active_sm()->ringing_display;
+
+    app.handle_event(CW_PRESSED_ROTATION);
+    TEST_ASSERT_EQUAL(0, app.current_active_sm);
+    TEST_ASSERT_NOT_EQUAL(shown, active_sm()->ringing_display);
+
+    app.handle_event(CCW_PRESSED_ROTATION);
+    TEST_ASSERT_EQUAL(0, app.current_active_sm);
+    TEST_ASSERT_EQUAL(shown, active_sm()->ringing_display);
 }
 
 void test_timer_transitions_record_start_and_pause_in_order(void)
@@ -631,6 +660,8 @@ int main()
     RUN_TEST(test_starting_a_stopwatch_plays_a_cue);
     RUN_TEST(test_resuming_a_paused_timer_plays_a_cue);
     RUN_TEST(test_starting_a_timer_while_another_rings_doesnt_silence_it);
+    RUN_TEST(test_holding_and_turning_selects_another_timer);
+    RUN_TEST(test_holding_and_turning_a_ringing_timer_changes_what_it_shows);
 
     RUN_TEST(test_timer_transitions_record_start_and_pause_in_order);
     RUN_TEST(test_timer_transitions_hold_all_expirations_from_one_tick);
