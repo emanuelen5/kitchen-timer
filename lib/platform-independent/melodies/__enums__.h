@@ -1,7 +1,6 @@
-// Made by scripts/melody_source.py from the melody files. Do not edit: run
-// that script instead (the melody editor does it when saving). It keeps the
-// order here, adds new melody files at the end of MelodyType and drops the
-// names whose file is gone.
+// Made by scripts/melody_source.py from __order__.json. Do not edit: change
+// that file and run the script instead (the melody editor does it when
+// saving).
 #pragma once
 
 // The melodies to choose from. The device saves the chosen one by its

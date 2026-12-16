@@ -1,0 +1,8 @@
+{
+  "bpm": 188,
+  "notes": [
+    ["NoteC8", 2],
+    ["NotePause", 2],
+    ["NoteC7", 2]
+  ]
+}

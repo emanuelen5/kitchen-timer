@@ -324,8 +324,8 @@ dialog p { color: var(--muted); margin: 10px 0 0; }
     </div>
 
     <div class="bar" id="props" hidden>
-      <label class="field" title="The value in the enum, and the file melodies/<name>.h">Name <input type="text" id="enumName" class="mono" spellcheck="false" autocomplete="off"></label>
-      <label class="field" title="Quarter notes per minute. A quarter note is 4 beats: the lighter grid lines. Written as BPM() in the melody's file, which rounds a beat to whole milliseconds.">Tempo
+      <label class="field" title="The value in the enum, and the file melodies/<name>.json">Name <input type="text" id="enumName" class="mono" spellcheck="false" autocomplete="off"></label>
+      <label class="field" title="Quarter notes per minute. A quarter note is 4 beats: the lighter grid lines. The firmware rounds a beat to whole milliseconds.">Tempo
         <input type="number" id="bpm" step="1"> BPM
       </label>
       <label class="field" title="Total length in beats. Time after the last note is a pause.">Length
@@ -360,10 +360,10 @@ dialog p { color: var(--muted); margin: 10px 0 0; }
     <div class="drawer" id="drawer">
       <div class="drawer-grip" id="drawerGrip" title="Drag to resize"></div>
       <div class="drawer-head">
-        <button class="tab small" id="tabCode" role="tab" aria-selected="true">C++ code</button>
+        <button class="tab small" id="tabCode" role="tab" aria-selected="true">File</button>
         <button class="tab small" id="tabDiff" role="tab" aria-selected="false">Changes</button>
         <span class="grow"></span>
-        <button class="small" id="copy" title="Copy the code of this melody">Copy</button>
+        <button class="small" id="copy" title="Copy the file of this melody">Copy</button>
         <button class="small" id="toggleDrawer" title="Show or hide">Hide</button>
       </div>
       <div class="drawer-body" id="drawerBody"></div>
@@ -401,8 +401,8 @@ dialog p { color: var(--muted); margin: 10px 0 0; }
   </table>
   <p>Notes do not overlap: the buzzer plays one tone at a time, so a note placed over another cuts it.
   Two touching notes of the same tone become one note, because the buzzer plays them as one.
-  Melodies that you have not changed are kept exactly as written in their files, and so are the
-  ones where you only changed the name or the tempo.</p>
+  Melodies that you have not changed are kept exactly as written in their files, also when you
+  only renamed them. Saving also writes the C++ code made from the files.</p>
   <form method="dialog" style="text-align: right; margin-top: 14px"><button>Close</button></form>
 </dialog>
 
@@ -488,7 +488,7 @@ function lastEnd(m) {
   return m.notes.length ? m.notes[m.notes.length - 1].start + m.notes[m.notes.length - 1].len : 0;
 }
 
-// The notes as the C++ array has them: [tone name, beats], pauses filling the gaps
+// The notes as the melody file has them: [tone name, beats], pauses filling the gaps
 function toEntries(m) {
   const out = [];
   const push = (name, beats) => {
@@ -1062,7 +1062,7 @@ function renderSidebar() {
       li.innerHTML = `<span class="idx"></span><span class="names"><b></b><code></code></span><span class="dur"></span><span class="dot"></span>`;
       li.querySelector('.idx').textContent = i;
       li.querySelector('b').textContent = m.enum;
-      li.querySelector('code').textContent = `${m.enum}.h`;
+      li.querySelector('code').textContent = `${m.enum}.json`;
       li.querySelector('.dur').textContent = formatSeconds(m, m.length);
       const dot = li.querySelector('.dot');
       if (isMelodyDirty(m)) {
@@ -2032,7 +2032,7 @@ $('toggleDrawer').addEventListener('click', () => openDrawer($('drawer').classLi
 $('copy').addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText(preview.code);
-    toast(`Copied ${current.enum}.h`);
+    toast(`Copied ${current.enum}.json`);
   } catch (e) {
     toast(`Could not copy: ${e.message}`, 'error');
   }

@@ -3,10 +3,11 @@
 
 #include <stdint.h>
 
-// Each melody and sound cue is a file of its own in melodies/, named after
-// its value in the enums. The enums, and the tables in melody.cpp, are made
-// from those files by scripts/melody_source.py: run it after adding or
-// removing a melody file by hand (the melody editor does it when saving).
+// Each melody and sound cue is a JSON file of its own in melodies/, named
+// after its value in the enums, and melodies/__order__.json gives their order.
+// The enums, and the notes and tables that melody.cpp reads, are made from
+// those files by scripts/melody_source.py: run it after changing them by hand
+// (the melody editor does it when saving).
 #include "melodies/__enums__.h"
 
 enum Tone

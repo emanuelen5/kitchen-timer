@@ -2,8 +2,8 @@
 """Edit the buzzer melodies in a web page.
 
 Starts a local web server for melody-editor.html. The page loads the
-melodies from lib/platform-independent/melodies/, a file each, and saving
-writes back the files that changed.
+melodies from lib/platform-independent/melodies/, a JSON file each, and saving
+writes back the files that changed and the C++ code made from them.
 """
 
 import argparse
@@ -108,7 +108,7 @@ class Handler(BaseHTTPRequestHandler):
             ]
             bpm = selected.get("bpm")
             bpm = bpm if isinstance(bpm, int) else melody_source.DEFAULT_BPM
-            response["code"] = melody_source.generate_file(str(selected.get("enum")), bpm, notes)
+            response["code"] = melody_source.generate_file(bpm, notes)
         self.send_json(response)
 
     def save(self, request):
