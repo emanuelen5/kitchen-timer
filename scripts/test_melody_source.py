@@ -437,6 +437,14 @@ class TestValidation:
         with pytest.raises(ms.ValidationError, match="at least one"):
             ms.apply(source, model)
 
+    def test_too_many_melodies(self, root):
+        source = ms.load(root)
+        model = model_of(source)
+        beep = melody(model, "beep")
+        model["melodies"] = [dict(beep, enum=f"m{i}", source=None) for i in range(ms.MAX_MELODIES + 1)]
+        with pytest.raises(ms.ValidationError, match=f"at most {ms.MAX_MELODIES}"):
+            ms.apply(source, model)
+
 
 DUMP = textwrap.dedent("""\
     #include <cstdio>

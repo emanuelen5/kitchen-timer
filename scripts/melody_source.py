@@ -60,6 +60,9 @@ MAX_BPM = 500
 DEFAULT_BPM = 120  # for new melodies
 # The buzzer counts a time more than this far ahead as already passed
 MAX_ENTRY_MS = 32767
+# The device saves which melodies a ringing timer picks from as a bit each in
+# 16 bits, with one bit left over to tell an unwritten setting apart
+MAX_MELODIES = 15
 
 
 def beat_ms(bpm):
@@ -75,6 +78,7 @@ class Group:
     count: str  # the enum's last entry, the number of melodies
     table: str  # in __all__.h
     comment: str  # above the enum
+    most: int = None  # how many there can be, if that is limited
 
 
 GROUPS = (
@@ -85,6 +89,7 @@ GROUPS = (
         "melody_count",
         "melodies",
         "// The melodies to choose from. The device saves the chosen ones by their\n// positions here.",
+        MAX_MELODIES,
     ),
     Group(
         "sounds",
@@ -468,6 +473,8 @@ def parse_model(source, model):
             raise ValidationError([f"Missing the list of {group.label.lower()}"])
         if not items:
             errors.append(f"{group.label}: there must be at least one")
+        if group.most is not None and len(items) > group.most:
+            errors.append(f"{group.label}: there can be at most {group.most}")
         for index, item in enumerate(items):
             where = f"{group.label} #{index + 1}"
             if not isinstance(item, dict):
