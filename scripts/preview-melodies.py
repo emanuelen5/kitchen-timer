@@ -3,7 +3,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from melody_parser import find_melody_files, parse_melodies, parse_tone_enum
+import melody_source
 from pydub import AudioSegment
 from pydub.generators import Sine, Square
 from pydub.playback import play
@@ -12,25 +12,16 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
 def load_melodies():
-    """Load and parse all melodies from the project."""
-    header_path = PROJECT_ROOT / "lib" / "platform-independent" / "melody.h"
-    if not header_path.exists():
-        print(f"Error: melody.h not found at {header_path}", file=sys.stderr)
+    """The melodies of the project: {name: ([(frequency, beats)], bpm)}."""
+    try:
+        source = melody_source.load(PROJECT_ROOT)
+    except melody_source.MelodySourceError as e:
+        print(f"Error: {e}", file=sys.stderr)
         sys.exit(1)
-
-    melody_files = find_melody_files(PROJECT_ROOT)
-    if not melody_files:
-        print("No melody.cpp files found in lib/*/", file=sys.stderr)
-        sys.exit(1)
-
-    tone_map = parse_tone_enum(header_path)
-    include_dirs = [header_path.parent]
-
-    all_melodies = {}
-    for file_path in melody_files:
-        all_melodies.update(parse_melodies(file_path, tone_map, include_dirs))
-
-    return all_melodies
+    return {
+        name: ([(source.tones[tone], beats) for tone, beats in melody.notes], melody.bpm)
+        for name, melody in source.by_name.items()
+    }
 
 
 def make_tick(beat_ms):
@@ -80,8 +71,8 @@ def main():
     parser.add_argument(
         "--bpm",
         type=int,
-        default=100,
-        help="Tempo in beats per minute (default: 100)",
+        default=None,
+        help="Tempo in quarter notes per minute (default: the melody's own)",
     )
     parser.add_argument(
         "--start",
@@ -105,7 +96,7 @@ def main():
     if args.tick is not None and args.tick <= 0:
         parser.error("--tick must be a non-negative integer")
 
-    notes = all_melodies[args.melody]
+    notes, own_bpm = all_melodies[args.melody]
 
     # Slice by beat position
     if args.start > 0 or args.beats is not None:
@@ -124,17 +115,20 @@ def main():
                 break
         notes = notes[start_idx:end_idx]
 
-    # 4/4 th time signature
-    beat_ms = 60_000 / 4 // args.bpm
+    # A beat of the notes is a sixteenth note, rounded to whole ms like on the device
+    bpm = args.bpm if args.bpm is not None else own_bpm
+    if bpm <= 0:
+        parser.error("--bpm must be positive")
+    note_ms = melody_source.beat_ms(bpm)
     end_beat = args.start + args.beats if args.beats is not None else None
     range_str = (
         f" (beats {args.start}:{end_beat})"
         if args.start > 0 or args.beats is not None
         else ""
     )
-    print(f"Playing {args.melody} at {args.bpm} BPM{range_str}...")
+    print(f"Playing {args.melody} at {bpm} BPM{range_str}...")
     try:
-        play_melody(notes, beat_ms=beat_ms, tick=args.tick)
+        play_melody(notes, beat_ms=note_ms, tick=args.tick)
     except KeyboardInterrupt:
         print("\nPlayback stopped.")
 

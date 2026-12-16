@@ -63,19 +63,23 @@ static void assert_played(const std::vector<PlayedTone> &expected)
     }
 }
 
-const uint16_t beat = Buzzer::beat_ms;
-const Note three_notes[] = {
+// 150 quarter notes per minute make a sixteenth note (one Note::beats) 100 ms
+const uint16_t beat = 100;
+
+const Note three_notes_notes[] = {
     {NoteC6, 1},
     {NotePause, 2},
     {NoteE6, 3},
     end_of_melody,
 };
+const Melody three_notes = {three_notes_notes, BPM(150)};
 const uint16_t three_notes_ms = 6 * beat;
 
-const Note one_note[] = {
+const Note one_note_notes[] = {
     {NoteA5, 1},
     end_of_melody,
 };
+const Melody one_note = {one_note_notes, BPM(150)};
 
 const uint16_t start = 1000;
 // Started on the tick after start_melody(), then back to back
@@ -166,8 +170,8 @@ void test_repeats_continue_without_a_gap(void)
 
 void test_repeating_forever_keeps_the_rhythm(void)
 {
-    // A beep of 8 beats, then a pause of 8 beats
-    const uint16_t half_period = 8 * beat;
+    // A beep of 8 beats, then a pause of 8 beats, at the tempo in melody.cpp
+    const uint16_t half_period = 8 * get_melody(beep).beat_ms;
     Buzzer buzzer;
     buzzer.start_melody(beep); // Repeats forever by default
     run_for(buzzer, 40 * half_period, 30);
@@ -179,6 +183,32 @@ void test_repeating_forever_keeps_the_rhythm(void)
         TEST_ASSERT_EQUAL_UINT16(start + 1 + i * half_period, played[i].at);
         TEST_ASSERT_EQUAL_UINT16(i % 2 == 0 ? NoteC8 : NotePause, played[i].frequency);
     }
+}
+
+void test_the_tempo_sets_the_note_lengths(void)
+{
+    // 60 quarter notes per minute make a sixteenth note 250 ms
+    const Melody slow = {three_notes_notes, BPM(60)};
+    Buzzer buzzer;
+    buzzer.start_melody(slow, 0);
+    run_for(buzzer, 6 * 250 + 100);
+
+    assert_played({
+        {start + 1, NoteC6, 0},
+        {start + 1 + 250, NotePause, 0},
+        {start + 1 + 3 * 250, NoteE6, 0},
+        {start + 1 + 6 * 250, NotePause, 0},
+    });
+}
+
+void test_bpm_gives_the_sixteenth_note_in_whole_milliseconds(void)
+{
+    TEST_ASSERT_EQUAL_UINT16(250, BPM(60));
+    TEST_ASSERT_EQUAL_UINT16(125, BPM(120));
+    TEST_ASSERT_EQUAL_UINT16(80, BPM(188)); // 79.79 ms, rounded
+    TEST_ASSERT_EQUAL_UINT16(79, BPM(190)); // 78.95 ms, rounded
+    TEST_ASSERT_EQUAL_UINT16(59, BPM(255)); // 58.82 ms, rounded
+    TEST_ASSERT_EQUAL_UINT16(15000, BPM(1));
 }
 
 void test_stop_cancels_the_scheduled_tone(void)
@@ -247,6 +277,8 @@ int main()
     RUN_TEST(test_finishes_when_the_last_note_ends);
     RUN_TEST(test_repeats_continue_without_a_gap);
     RUN_TEST(test_repeating_forever_keeps_the_rhythm);
+    RUN_TEST(test_the_tempo_sets_the_note_lengths);
+    RUN_TEST(test_bpm_gives_the_sixteenth_note_in_whole_milliseconds);
     RUN_TEST(test_stop_cancels_the_scheduled_tone);
     RUN_TEST(test_starting_a_melody_replaces_the_scheduled_tone);
     RUN_TEST(test_keeps_the_timing_when_millis_wraps_around);

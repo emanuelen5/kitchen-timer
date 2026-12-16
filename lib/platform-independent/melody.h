@@ -3,27 +3,12 @@
 
 #include <stdint.h>
 
-enum MelodyType
-{
-    beep,
-    ten_beeps,
-    volume_setting,
-    saw,
-    fur_elise,
-    super_mario,
-    last_christmas,
-    melody_count,
-};
-
-// Short sounds that confirm an action. Kept apart from MelodyType so that
-// they won't show up in the list of selectable melodies.
-enum OtherSound
-{
-    timer_started,
-    timer_stopped,
-    timer_canceled,
-    sound_count,
-};
+// Each melody and sound cue is a JSON file of its own in melodies/, named
+// after its value in the enums, and melodies/__order__.json gives their order.
+// The enums, and the notes and tables that melody.cpp reads, are made from
+// those files by scripts/melody_source.py: run it after changing them by hand
+// (the melody editor does it when saving).
+#include "melodies/__enums__.h"
 
 enum Tone
 {
@@ -97,14 +82,25 @@ enum Tone
 struct Note
 {
     enum Tone pitch;
-    uint8_t beats;
+    uint8_t beats; // Length in sixteenth notes
 };
 
 constexpr struct Note end_of_melody = {NotePause, 0};
 
+// The length in ms of one Note::beats (a sixteenth note) at a tempo of `bpm`
+// quarter notes per minute, rounded to whole milliseconds. For Melody::beat_ms,
+// so that the compiler works it out instead of the buzzer.
+#define BPM(bpm) ((60000U / 4 + (bpm) / 2) / (bpm))
+
+struct Melody
+{
+    const Note *notes; // Ends with end_of_melody
+    uint16_t beat_ms;  // Length of one Note::beats, from BPM()
+};
+
 const Note read_note(const Note *melody, uint8_t index);
-const Note* get_melody(MelodyType melody);
-const Note* get_other_sound(OtherSound cue);
+Melody get_melody(MelodyType melody);
+Melody get_other_sound(OtherSound cue);
 bool is_end_of_melody(const Note* note);
 
 #endif // LIB_MELODY_H

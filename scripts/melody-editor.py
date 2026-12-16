@@ -2,8 +2,8 @@
 """Edit the buzzer melodies in a web page.
 
 Starts a local web server for melody-editor.html. The page loads the
-melodies from lib/platform-independent/melody.cpp and melody.h, and saving
-writes the generated code back to those files.
+melodies from lib/platform-independent/melodies/, a JSON file each, and saving
+writes back the files that changed and the C++ code made from them.
 """
 
 import argparse
@@ -95,8 +95,8 @@ class Handler(BaseHTTPRequestHandler):
         source = melody_source.load(PROJECT_ROOT)
         response = {"ok": True, "version": source.version, "errors": []}
         try:
-            cpp_text, h_text = melody_source.apply(source, request["groups"])
-            response["diff"] = melody_source.diff(source, cpp_text, h_text)
+            changes = melody_source.apply(source, request["groups"])
+            response["diff"] = melody_source.diff(source, changes)
         except melody_source.ValidationError as e:
             response.update(ok=False, errors=e.errors, diff="")
         selected = request.get("selected")
@@ -106,27 +106,31 @@ class Handler(BaseHTTPRequestHandler):
                 for n in selected["notes"]
                 if isinstance(n, list) and len(n) == 2 and n[0] in source.tones and isinstance(n[1], int)
             ]
-            response["code"] = melody_source.generate_array(str(selected.get("array")), notes)
+            bpm = selected.get("bpm")
+            bpm = bpm if isinstance(bpm, int) else melody_source.DEFAULT_BPM
+            response["code"] = melody_source.generate_file(bpm, notes)
         self.send_json(response)
 
     def save(self, request):
         source = melody_source.load(PROJECT_ROOT)
         if request.get("version") != source.version:
             self.send_json(
-                {"error": "melody.cpp or melody.h changed on disk since the editor loaded them. Reload first."},
+                {"error": "The melody files changed on disk since the editor loaded them. Reload first."},
                 HTTPStatus.CONFLICT,
             )
             return
         try:
-            cpp_text, h_text = melody_source.apply(source, request["groups"])
+            changes = melody_source.apply(source, request["groups"])
         except melody_source.ValidationError as e:
             self.send_json({"error": "Cannot save", "errors": e.errors}, HTTPStatus.UNPROCESSABLE_ENTITY)
             return
-        written = melody_source.write(source, cpp_text, h_text)
+        written, deleted = melody_source.write(source, changes)
         if written:
             print("Wrote " + ", ".join(written))
+        if deleted:
+            print("Deleted " + ", ".join(deleted))
         project = melody_source.to_json(melody_source.load(PROJECT_ROOT))
-        self.send_json({"ok": True, "written": written, "project": project})
+        self.send_json({"ok": True, "written": written, "deleted": deleted, "project": project})
 
 
 def main():

@@ -120,8 +120,12 @@ Then use the programmer to upload the firmware to the device.
 
 ### Melodies
 
-The melodies and sound cues are defined in [melody.cpp](./lib/platform-independent/melody.cpp) and [melody.h](./lib/platform-independent/melody.h).
-To edit them in a piano roll, start the melody editor and open the address it prints in a browser:
+The melodies and sound cues are JSON files in [melodies/](./lib/platform-independent/melodies/), one per melody: a tempo and a list of `[tone, beats]`, where the tones are those of `enum Tone` in [melody.h](./lib/platform-independent/melody.h).
+`__order__.json` gives their order; the device saves the chosen melody by its position, so reordering changes which melody a saved setting picks.
+The C++ code that the firmware compiles, `__enums__.h` and `__all__.h`, is made from these files.
+After editing them by hand, run `python3 ./scripts/melody_source.py` to update it (a test fails if you forget).
+
+To edit the melodies in a piano roll, start the melody editor and open the address it prints in a browser:
 
 ```bash
 python3 ./scripts/melody-editor.py
@@ -129,8 +133,8 @@ python3 ./scripts/melody-editor.py
 ```
 
 You can add, rename, reorder and delete melodies, and play them as the buzzer would.
-Saving writes the code back into `melody.cpp` and `melody.h`; melodies you did not change are left exactly as they were written.
-The editor needs only Python and the C preprocessor (`cpp` or `gcc`).
+Saving writes the melody files that changed and the code made from them; melodies you did not change are left exactly as they were written.
+The editor needs only Python.
 
 ## Background
 

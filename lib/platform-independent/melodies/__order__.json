@@ -1,0 +1,16 @@
+{
+  "melodies": [
+    "beep",
+    "ten_beeps",
+    "volume_setting",
+    "saw",
+    "fur_elise",
+    "super_mario",
+    "last_christmas"
+  ],
+  "sounds": [
+    "timer_started",
+    "timer_stopped",
+    "timer_canceled"
+  ]
+}
