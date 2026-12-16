@@ -1,4 +1,5 @@
 #include <unity.h>
+#include <string.h>
 
 #include "application.h"
 #include "settings.h"
@@ -32,8 +33,9 @@ void schedule_tone(uint16_t, uint16_t frequency, uint8_t)
     }
 }
 void cancel_scheduled_tone(void) { a_tone_is_scheduled = false; }
-void save_byte_setting(uint8_t, eeprom_address) {}
-void load_byte_setting(uint8_t *setting, eeprom_address) { *setting = 0; }
+uint8_t eeprom[EEPROM_RINGING_MELODIES_HIGH_ADDR + 1];
+void save_byte_setting(uint8_t setting, eeprom_address address) { eeprom[address] = setting; }
+void load_byte_setting(uint8_t *setting, eeprom_address address) { *setting = eeprom[address]; }
 void minimize_battery_voltage_jitter(void) {}
 const uint16_t charged_battery_centivolts = 400;
 const uint16_t low_battery_centivolts = 340;
@@ -47,6 +49,7 @@ void setUp(void)
     current_millis = 0;
     display_is_on = true;
     battery_voltage = charged_battery_centivolts;
+    memset(eeprom, 0, sizeof(eeprom));
     app.init();
     last_tone_frequency = 0;
     tone_count = 0;
@@ -472,6 +475,141 @@ void test_inactive_selection_does_not_interrupt_settings(void)
     TEST_ASSERT_EQUAL(SETTINGS_MENU_VIEW, app.current_view);
 }
 
+static_assert(melody_count >= 2, "The tests below need two melodies");
+constexpr MelodyType first_melody = (MelodyType)0;
+constexpr MelodyType second_melody = (MelodyType)1;
+constexpr MelodyType last_melody = (MelodyType)(melody_count - 1);
+
+static void unwritten_eeprom(void)
+{
+    memset(eeprom, 0xff, sizeof(eeprom));
+}
+
+static void start_with_saved_ringing_melodies(MelodySet melodies)
+{
+    eeprom[EEPROM_RINGING_MELODIES_LOW_ADDR] = (uint8_t)melodies;
+    eeprom[EEPROM_RINGING_MELODIES_HIGH_ADDR] = (uint8_t)(melodies >> 8);
+    app.init();
+}
+
+void test_the_saved_ringing_melodies_are_loaded(void)
+{
+    const MelodySet saved = melody_set_of(second_melody) | melody_set_of(last_melody);
+    start_with_saved_ringing_melodies(saved);
+    TEST_ASSERT_EQUAL_HEX16(saved, app.ringing_melodies);
+    TEST_ASSERT_EQUAL(second_melody, app.melody_in_picker);
+}
+
+void test_after_updating_from_a_single_saved_melody_ten_beeps_ring(void)
+{
+    unwritten_eeprom();
+    eeprom[EEPROM_RINGING_MELODIES_LOW_ADDR] = last_melody;
+    app.init();
+    TEST_ASSERT_EQUAL_HEX16(melody_set_of(ten_beeps), app.ringing_melodies);
+}
+
+void test_with_nothing_saved_ten_beeps_ring(void)
+{
+    unwritten_eeprom();
+    app.init();
+    TEST_ASSERT_EQUAL_HEX16(melody_set_of(ten_beeps), app.ringing_melodies);
+}
+
+// With only the first melody chosen
+static void open_melody_picker(void)
+{
+    start_with_saved_ringing_melodies(melody_set_of(first_melody));
+    app.current_view = SETTINGS_MENU_VIEW;
+    app.settings_menu.current_menu_position = MELODY;
+    app.handle_event(SINGLE_PRESS);
+    TEST_ASSERT_EQUAL(MELODY_SELECT_VIEW, app.current_view);
+}
+
+void test_turning_in_the_melody_picker_plays_the_melody_without_choosing_it(void)
+{
+    open_melody_picker();
+    TEST_ASSERT_EQUAL(first_melody, app.melody_in_picker);
+    app.handle_event(CW_ROTATION);
+    TEST_ASSERT_EQUAL(second_melody, app.melody_in_picker);
+    TEST_ASSERT_FALSE(app.buzzer.is_finished());
+    TEST_ASSERT_EQUAL_HEX16(melody_set_of(first_melody), app.ringing_melodies);
+}
+
+void test_press_in_the_melody_picker_adds_and_removes_the_shown_melody(void)
+{
+    open_melody_picker();
+    app.handle_event(CW_ROTATION);
+    app.buzzer.stop();
+
+    app.handle_event(SINGLE_PRESS);
+    TEST_ASSERT_EQUAL_HEX16(melody_set_of(first_melody) | melody_set_of(second_melody), app.ringing_melodies);
+    TEST_ASSERT_FALSE(app.buzzer.is_finished());
+
+    app.handle_event(SINGLE_PRESS);
+    TEST_ASSERT_EQUAL_HEX16(melody_set_of(first_melody), app.ringing_melodies);
+    TEST_ASSERT_TRUE(app.buzzer.is_finished());
+    TEST_ASSERT_EQUAL(MELODY_SELECT_VIEW, app.current_view);
+}
+
+void test_the_last_ringing_melody_cannot_be_removed(void)
+{
+    open_melody_picker();
+    app.handle_event(SINGLE_PRESS);
+    TEST_ASSERT_EQUAL_HEX16(melody_set_of(first_melody), app.ringing_melodies);
+}
+
+void test_long_press_saves_the_ringing_melodies_and_leaves_the_picker(void)
+{
+    open_melody_picker();
+    app.handle_event(CCW_ROTATION);
+    TEST_ASSERT_EQUAL(last_melody, app.melody_in_picker);
+    app.handle_event(SINGLE_PRESS);
+    app.handle_event(LONG_PRESS);
+    TEST_ASSERT_EQUAL(SETTINGS_MENU_VIEW, app.current_view);
+    TEST_ASSERT_EQUAL(MELODY, app.settings_menu.current_menu_position);
+    TEST_ASSERT_TRUE(app.buzzer.is_finished());
+
+    app.init();
+    TEST_ASSERT_EQUAL_HEX16(melody_set_of(first_melody) | melody_set_of(last_melody), app.ringing_melodies);
+}
+
+static uint16_t first_tone(MelodyType melody)
+{
+    return read_note(get_melody(melody).notes, 0).pitch;
+}
+
+static uint16_t tone_when_ringing_at(uint16_t ms)
+{
+    current_millis = ms;
+    app.state_machines[0].set_state(RINGING);
+    app.process_timer_transitions();
+    const uint16_t tone = last_tone_frequency;
+    app.state_machines[0].set_state(SET_TIME);
+    app.process_timer_transitions();
+    return tone;
+}
+
+void test_a_ringing_timer_plays_one_of_the_ringing_melodies_at_random(void)
+{
+    // Two that start with different tones, to tell them apart
+    MelodyType a = first_melody;
+    MelodyType b = first_melody;
+    for (uint8_t i = 1; i < melody_count && b == first_melody; i++)
+    {
+        const uint16_t tone = first_tone((MelodyType)i);
+        if (tone != NotePause && tone != first_tone(a))
+            b = (MelodyType)i;
+    }
+    TEST_ASSERT_NOT_EQUAL_MESSAGE(NotePause, first_tone(a), "The first melody starts with a pause");
+    TEST_ASSERT_NOT_EQUAL_MESSAGE(a, b, "No two melodies start with different tones");
+
+    app.ringing_melodies = melody_set_of(a) | melody_set_of(b);
+    // millis() is the random number
+    TEST_ASSERT_EQUAL(first_tone(a), tone_when_ringing_at(1000));
+    TEST_ASSERT_EQUAL(first_tone(b), tone_when_ringing_at(1001));
+    TEST_ASSERT_EQUAL(first_tone(a), tone_when_ringing_at(1002));
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -512,6 +650,15 @@ int main()
     RUN_TEST(test_zero_selection_is_kept_without_a_nonzero_timer);
     RUN_TEST(test_running_selection_is_not_reset);
     RUN_TEST(test_inactive_selection_does_not_interrupt_settings);
+
+    RUN_TEST(test_the_saved_ringing_melodies_are_loaded);
+    RUN_TEST(test_after_updating_from_a_single_saved_melody_ten_beeps_ring);
+    RUN_TEST(test_with_nothing_saved_ten_beeps_ring);
+    RUN_TEST(test_turning_in_the_melody_picker_plays_the_melody_without_choosing_it);
+    RUN_TEST(test_press_in_the_melody_picker_adds_and_removes_the_shown_melody);
+    RUN_TEST(test_the_last_ringing_melody_cannot_be_removed);
+    RUN_TEST(test_long_press_saves_the_ringing_melodies_and_leaves_the_picker);
+    RUN_TEST(test_a_ringing_timer_plays_one_of_the_ringing_melodies_at_random);
 
     UNITY_END();
 }

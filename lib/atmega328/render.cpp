@@ -306,13 +306,29 @@ static void render_battery_setting_view(application_t *app)
     }
 }
 
+// A dot for each melody along the bottom, lit if a ringing timer may play it,
+// and one higher up over the melody that is shown
+static void draw_ringing_melodies(application_t *app)
+{
+    constexpr uint8_t spacing = 2 * melody_count - 1 <= MATRIX_COL_WIDTH ? 2 : 1;
+    constexpr uint8_t x_start = (MATRIX_COL_WIDTH - (spacing * (melody_count - 1) + 1)) / 2;
+    for (uint8_t i = 0; i < melody_count; i++)
+    {
+        const uint8_t x = x_start + spacing * i;
+        const MelodySet melody = melody_set_of((MelodyType)i);
+        matrix_set_pixel(x, MATRIX_ROW_HEIGHT - 3, i == (uint8_t)app->melody_in_picker);
+        matrix_set_pixel(x, MATRIX_ROW_HEIGHT - 1, (app->ringing_melodies & melody) != 0);
+    }
+}
+
 static void render_melody_setting_view(application_t *app)
 {
-    const uint8_t selected_melody_number = (uint8_t)app->selected_melody + 1;
-    const char melody_number_char = (char)('0' + selected_melody_number);
+    const uint8_t melody_number = (uint8_t)app->melody_in_picker + 1;
+    const char melody_number_char = (char)('0' + melody_number);
 
     draw_char('M', 0, 4, false);
     draw_char(melody_number_char, 7, 4, false);
+    draw_ringing_melodies(app);
 }
 
 static void render_snake_view(application_t *app)

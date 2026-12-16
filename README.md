@@ -121,7 +121,7 @@ Then use the programmer to upload the firmware to the device.
 ### Melodies
 
 The melodies and sound cues are JSON files in [melodies/](./lib/platform-independent/melodies/), one per melody: a tempo and a list of `[tone, beats]`, where the tones are those of `enum Tone` in [melody.h](./lib/platform-independent/melody.h).
-`__order__.json` gives their order; the device saves the chosen melody by its position, so reordering changes which melody a saved setting picks.
+`__order__.json` gives their order; the device saves the chosen melodies by their positions, so reordering changes which melodies a saved setting picks.
 The C++ code that the firmware compiles, `__enums__.h` and `__all__.h`, is made from these files.
 After editing them by hand, run `python3 ./scripts/melody_source.py` to update it (a test fails if you forget).
 

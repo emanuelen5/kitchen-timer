@@ -3,8 +3,8 @@
 // saving).
 #pragma once
 
-// The melodies to choose from. The device saves the chosen one by its
-// position here.
+// The melodies to choose from. The device saves the chosen ones by their
+// positions here.
 enum MelodyType
 {
     beep,

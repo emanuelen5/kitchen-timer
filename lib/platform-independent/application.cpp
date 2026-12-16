@@ -26,6 +26,26 @@ void application_t::check_battery_voltage()
     this->millis_of_low_battery_warning = millis();
 }
 
+// Unwritten EEPROM reads 0xff, so a set with a bit for a melody that doesn't
+// exist was never saved. Older versions saved a single melody in the low byte
+// and left the high byte unwritten, so what they saved isn't a valid set either.
+static_assert(melody_count < 16, "An unwritten saved set must have a bit that is not a melody");
+static MelodySet load_ringing_melodies(void)
+{
+    uint8_t low, high;
+    load_byte_setting(&low, EEPROM_RINGING_MELODIES_LOW_ADDR);
+    load_byte_setting(&high, EEPROM_RINGING_MELODIES_HIGH_ADDR);
+    const MelodySet saved = (MelodySet)((MelodySet)high << 8 | low);
+    const bool saved_set_is_valid = saved != 0 && (saved & ~all_melodies) == 0;
+    return saved_set_is_valid ? saved : melody_set_of(ten_beeps);
+}
+
+static void save_ringing_melodies(MelodySet melodies)
+{
+    save_byte_setting((uint8_t)melodies, EEPROM_RINGING_MELODIES_LOW_ADDR);
+    save_byte_setting((uint8_t)(melodies >> 8), EEPROM_RINGING_MELODIES_HIGH_ADDR);
+}
+
 void application_t::init()
 {
     this->current_view = ACTIVE_TIMER_VIEW;
@@ -46,17 +66,8 @@ void application_t::init()
     load_byte_setting(&last_volume_setting, EEPROM_VOLUME_ADDR);
     this->buzzer.set_volume(last_volume_setting);
 
-    uint8_t last_melody_setting;
-    load_byte_setting(&last_melody_setting, EEPROM_MELODY_ADDR);
-    bool melody_in_eeprom_is_invalid = last_melody_setting >= (uint8_t)melody_count;
-    if (melody_in_eeprom_is_invalid)
-    {
-        this->selected_melody = ten_beeps;
-    }
-    else
-    {
-        this->selected_melody = (MelodyType)last_melody_setting;
-    }
+    this->ringing_melodies = load_ringing_melodies();
+    this->melody_in_picker = pick_melody(this->ringing_melodies, 0);
 
     this->power_save.init(&this->brightness);
 
@@ -100,7 +111,9 @@ void application_t::process_timer_transitions()
     if (first_new_ringing < MAX_TIMERS)
     {
         this->current_active_sm = first_new_ringing;
-        this->buzzer.start_melody(this->selected_melody);
+        // millis() depends on when, to the millisecond, the buttons were
+        // pressed to set up the timer, so it is random enough
+        this->buzzer.start_melody(pick_melody(this->ringing_melodies, millis()));
         this->power_save.handle_event(activity);
     }
     else if (stopped_ringing && !this->any_timer_has_state(RINGING))
@@ -363,27 +376,43 @@ void application_t::handle_battery_event(event_t event)
 void application_t::melody_setting_event_handling(event_t event)
 {
     uint8_t max_melody_count = (uint8_t)melody_count;
-    uint8_t selected_index = (uint8_t)this->selected_melody;
+    uint8_t selected_index = (uint8_t)this->melody_in_picker;
 
     switch (event)
     {
     case CW_ROTATION:
     case CW_ROTATION_FAST:
         selected_index = (selected_index + 1) % max_melody_count;
-        this->selected_melody = (MelodyType)selected_index;
-        this->buzzer.start_melody(this->selected_melody, 0);
+        this->melody_in_picker = (MelodyType)selected_index;
+        this->buzzer.start_melody(this->melody_in_picker, 0);
         break;
 
     case CCW_ROTATION:
     case CCW_ROTATION_FAST:
         selected_index = (selected_index + max_melody_count - 1) % max_melody_count; // negative modulo 1 does not seem to work.
-        this->selected_melody = (MelodyType)selected_index;
-        this->buzzer.start_melody(this->selected_melody, 0);
+        this->melody_in_picker = (MelodyType)selected_index;
+        this->buzzer.start_melody(this->melody_in_picker, 0);
         break;
 
     case SINGLE_PRESS:
+    {
+        // Adds the shown melody to the ringing ones, or takes it away, but
+        // leaves at least one
+        const MelodySet shown = melody_set_of(this->melody_in_picker);
+        const MelodySet toggled = this->ringing_melodies ^ shown;
+        if (toggled != 0)
+            this->ringing_melodies = toggled;
+
+        if (this->ringing_melodies & shown)
+            this->buzzer.start_melody(this->melody_in_picker, 0);
+        else
+            this->buzzer.stop();
+        break;
+    }
+
+    case LONG_PRESS:
         this->buzzer.stop();
-        save_byte_setting((uint8_t)this->selected_melody, EEPROM_MELODY_ADDR);
+        save_ringing_melodies(this->ringing_melodies);
         this->going_back_to_setting_menu_from_submenu();
         break;
 

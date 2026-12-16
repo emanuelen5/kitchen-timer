@@ -84,7 +84,7 @@ GROUPS = (
         "MelodyType",
         "melody_count",
         "melodies",
-        "// The melodies to choose from. The device saves the chosen one by its\n// position here.",
+        "// The melodies to choose from. The device saves the chosen ones by their\n// positions here.",
     ),
     Group(
         "sounds",
