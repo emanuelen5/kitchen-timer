@@ -236,7 +236,9 @@ void state_machine_t::handle_event(event_t event)
             this->timer.increment_elapsed_time();
             if (!this->is_stopwatch && this->timer.is_finished())
             {
-                this->ringing_display = SHOW_TOTAL_TIME;
+                // So that a press to silence it doesn't leave a stopwatch
+                // running, which would keep the device from sleeping
+                this->ringing_display = SHOW_TARGET_TIME;
                 this->showing_ringing_display_label = false;
                 this->set_state(RINGING);
             }

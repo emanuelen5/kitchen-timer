@@ -394,6 +394,13 @@ void test_double_press_runs_a_ringing_timer_again_with_the_start_cue(void)
     TEST_ASSERT_EQUAL(start_cue_tone(), last_tone_frequency);
 }
 
+void test_after_a_press_on_a_timer_that_just_rang_it_can_fall_asleep(void)
+{
+    ring_the_active_timer();
+    app.handle_event(SINGLE_PRESS);
+    fall_asleep();
+}
+
 static void show_while_ringing(ringing_display_t display)
 {
     for (uint8_t i = 0; i < RINGING_DISPLAY_COUNT && active_sm()->ringing_display != display; i++)
@@ -746,6 +753,7 @@ int main()
     RUN_TEST(test_ringing_timer_expires_as_another_timer_starts_ringing);
     RUN_TEST(test_repeated_inputs_drain_transition_queue);
     RUN_TEST(test_double_press_runs_a_ringing_timer_again_with_the_start_cue);
+    RUN_TEST(test_after_a_press_on_a_timer_that_just_rang_it_can_fall_asleep);
     RUN_TEST(test_press_on_the_set_time_of_a_ringing_timer_silences_it);
     RUN_TEST(test_press_on_the_total_time_of_a_ringing_timer_starts_a_stopwatch_with_the_start_cue);
     RUN_TEST(test_running_a_ringing_timer_again_while_another_rings_keeps_the_alarm_on);

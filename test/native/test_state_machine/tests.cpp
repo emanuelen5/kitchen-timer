@@ -287,11 +287,20 @@ void test_elapsed_time_doesnt_overflow(void)
     TEST_ASSERT_EQUAL(state_machine::max_time, sm.get_elapsed_time());
 }
 
-void test_when_ringing_it_shows_the_total_time(void)
+void test_when_ringing_it_shows_the_set_time_first(void)
 {
     run_until_ringing(&sm, 3);
     sm.handle_event(SECOND_TICK);
-    TEST_ASSERT_EQUAL(4, sm.get_ringing_display_time());
+    TEST_ASSERT_EQUAL(SHOW_TARGET_TIME, sm.ringing_display);
+    TEST_ASSERT_EQUAL(3, sm.get_ringing_display_time());
+}
+
+void test_a_press_right_when_it_rings_sets_the_same_time_again(void)
+{
+    run_until_ringing(&sm, 3);
+    sm.handle_event(SINGLE_PRESS);
+    TEST_ASSERT_EQUAL(SET_TIME, sm.get_state());
+    TEST_ASSERT_EQUAL(3, sm.get_target_time());
 }
 
 void test_when_ringing_long_press_clears_it(void)
@@ -392,30 +401,30 @@ void test_it_runs_again_with_the_time_it_was_changed_to_while_running(void)
     TEST_ASSERT_EQUAL(15, sm.get_time_left());
 }
 
-void test_when_ringing_cw_pressed_rotation_cycles_through_target_overdue_and_total_time(void)
+void test_when_ringing_cw_pressed_rotation_cycles_through_overdue_total_and_target_time(void)
 {
     run_until_ringing(&sm, 3);
     sm.handle_event(SECOND_TICK);
 
     sm.handle_event(CW_PRESSED_ROTATION);
-    TEST_ASSERT_EQUAL(3, sm.get_ringing_display_time());
-    sm.handle_event(CW_PRESSED_ROTATION);
     TEST_ASSERT_EQUAL(1, sm.get_ringing_display_time());
     sm.handle_event(CW_PRESSED_ROTATION);
     TEST_ASSERT_EQUAL(4, sm.get_ringing_display_time());
+    sm.handle_event(CW_PRESSED_ROTATION);
+    TEST_ASSERT_EQUAL(3, sm.get_ringing_display_time());
 }
 
-void test_when_ringing_ccw_pressed_rotation_cycles_through_overdue_target_and_total_time(void)
+void test_when_ringing_ccw_pressed_rotation_cycles_through_total_overdue_and_target_time(void)
 {
     run_until_ringing(&sm, 3);
     sm.handle_event(SECOND_TICK);
 
     sm.handle_event(CCW_PRESSED_ROTATION);
+    TEST_ASSERT_EQUAL(4, sm.get_ringing_display_time());
+    sm.handle_event(CCW_PRESSED_ROTATION);
     TEST_ASSERT_EQUAL(1, sm.get_ringing_display_time());
     sm.handle_event(CCW_PRESSED_ROTATION);
     TEST_ASSERT_EQUAL(3, sm.get_ringing_display_time());
-    sm.handle_event(CCW_PRESSED_ROTATION);
-    TEST_ASSERT_EQUAL(4, sm.get_ringing_display_time());
 }
 
 void test_when_ringing_rotation_changes_nothing(void)
@@ -431,14 +440,14 @@ void test_when_ringing_rotation_changes_nothing(void)
     TEST_ASSERT_FALSE(sm.showing_ringing_display_label);
 }
 
-void test_it_shows_the_total_time_again_the_next_time_it_rings(void)
+void test_it_shows_the_set_time_again_the_next_time_it_rings(void)
 {
     run_until_ringing(&sm, 3);
     sm.handle_event(CW_PRESSED_ROTATION);
     sm.handle_event(LONG_PRESS);
 
     run_until_ringing(&sm, 3);
-    TEST_ASSERT_EQUAL(SHOW_TOTAL_TIME, sm.ringing_display);
+    TEST_ASSERT_EQUAL(SHOW_TARGET_TIME, sm.ringing_display);
 }
 
 void test_when_ringing_starts_it_doesnt_show_the_label(void)
@@ -623,7 +632,8 @@ int main()
     RUN_TEST(test_when_ringing_the_elapsed_time_keeps_counting_up);
     RUN_TEST(test_elapsed_time_starts_over_the_next_time_it_runs);
     RUN_TEST(test_elapsed_time_doesnt_overflow);
-    RUN_TEST(test_when_ringing_it_shows_the_total_time);
+    RUN_TEST(test_when_ringing_it_shows_the_set_time_first);
+    RUN_TEST(test_a_press_right_when_it_rings_sets_the_same_time_again);
     RUN_TEST(test_when_ringing_long_press_clears_it);
     RUN_TEST(test_when_ringing_press_on_the_set_time_sets_the_same_time_again);
     RUN_TEST(test_the_set_time_opened_from_a_ringing_timer_can_be_changed);
@@ -631,10 +641,10 @@ int main()
     RUN_TEST(test_when_ringing_press_on_the_overdue_time_starts_a_stopwatch_from_it);
     RUN_TEST(test_when_ringing_double_press_runs_it_again_with_the_same_time);
     RUN_TEST(test_it_runs_again_with_the_time_it_was_changed_to_while_running);
-    RUN_TEST(test_when_ringing_cw_pressed_rotation_cycles_through_target_overdue_and_total_time);
-    RUN_TEST(test_when_ringing_ccw_pressed_rotation_cycles_through_overdue_target_and_total_time);
+    RUN_TEST(test_when_ringing_cw_pressed_rotation_cycles_through_overdue_total_and_target_time);
+    RUN_TEST(test_when_ringing_ccw_pressed_rotation_cycles_through_total_overdue_and_target_time);
     RUN_TEST(test_when_ringing_rotation_changes_nothing);
-    RUN_TEST(test_it_shows_the_total_time_again_the_next_time_it_rings);
+    RUN_TEST(test_it_shows_the_set_time_again_the_next_time_it_rings);
     RUN_TEST(test_when_ringing_starts_it_doesnt_show_the_label);
     RUN_TEST(test_when_ringing_pressed_rotation_shows_the_label_for_a_while);
     RUN_TEST(test_when_ringing_another_pressed_rotation_keeps_showing_the_label);
