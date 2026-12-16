@@ -294,6 +294,34 @@ void test_when_ringing_it_shows_the_total_time(void)
     TEST_ASSERT_EQUAL(4, sm.get_ringing_display_time());
 }
 
+void test_when_ringing_double_press_runs_it_again_with_the_same_time(void)
+{
+    run_until_ringing(&sm, 3);
+    sm.handle_event(SECOND_TICK);
+    sm.handle_event(DOUBLE_PRESS);
+    TEST_ASSERT_EQUAL(RUNNING, sm.get_state());
+    TEST_ASSERT_FALSE(sm.is_stopwatch);
+    TEST_ASSERT_EQUAL(0, sm.get_elapsed_time());
+    TEST_ASSERT_EQUAL(3, sm.get_time_left());
+
+    for (uint8_t i = 0; i < 3; i++)
+        sm.handle_event(SECOND_TICK);
+    TEST_ASSERT_EQUAL(RINGING, sm.get_state());
+}
+
+void test_it_runs_again_with_the_time_it_was_changed_to_while_running(void)
+{
+    sm.timer.original_time = 10;
+    sm.handle_event(SINGLE_PRESS);
+    sm.handle_event(CW_ROTATION);
+    for (uint8_t i = 0; i < 15; i++)
+        sm.handle_event(SECOND_TICK);
+    TEST_ASSERT_EQUAL(RINGING, sm.get_state());
+
+    sm.handle_event(DOUBLE_PRESS);
+    TEST_ASSERT_EQUAL(15, sm.get_time_left());
+}
+
 void test_when_ringing_cw_pressed_rotation_cycles_through_target_overdue_and_total_time(void)
 {
     run_until_ringing(&sm, 3);
@@ -526,6 +554,8 @@ int main()
     RUN_TEST(test_elapsed_time_starts_over_the_next_time_it_runs);
     RUN_TEST(test_elapsed_time_doesnt_overflow);
     RUN_TEST(test_when_ringing_it_shows_the_total_time);
+    RUN_TEST(test_when_ringing_double_press_runs_it_again_with_the_same_time);
+    RUN_TEST(test_it_runs_again_with_the_time_it_was_changed_to_while_running);
     RUN_TEST(test_when_ringing_cw_pressed_rotation_cycles_through_target_overdue_and_total_time);
     RUN_TEST(test_when_ringing_ccw_pressed_rotation_cycles_through_overdue_target_and_total_time);
     RUN_TEST(test_when_ringing_rotation_changes_nothing);

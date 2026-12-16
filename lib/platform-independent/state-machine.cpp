@@ -261,6 +261,13 @@ void state_machine_t::handle_event(event_t event)
         case LONG_PRESS:
             this->reset();
             break;
+
+        // Runs it again from the start, with the same time
+        case DOUBLE_PRESS:
+            this->timer.elapsed_time = 0;
+            this->set_state(RUNNING);
+            break;
+
         case CW_PRESSED_ROTATION:
             this->set_ringing_display((ringing_display_t)((this->ringing_display + 1) % RINGING_DISPLAY_COUNT));
             break;

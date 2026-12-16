@@ -367,6 +367,52 @@ void test_repeated_inputs_drain_transition_queue(void)
     TEST_ASSERT_FALSE(app.timer_transitions.has_overflowed());
 }
 
+static void ring_the_active_timer(void)
+{
+    active_sm()->timer.original_time = 1;
+    app.handle_event(SINGLE_PRESS);
+    app.handle_event(SECOND_TICK);
+    app.service();
+    TEST_ASSERT_EQUAL(RINGING, active_sm()->get_state());
+    tone_count = 0;
+}
+
+static uint16_t start_cue_tone(void)
+{
+    return read_note(get_other_sound(timer_started).notes, 0).pitch;
+}
+
+void test_double_press_runs_a_ringing_timer_again_with_the_start_cue(void)
+{
+    ring_the_active_timer();
+    app.handle_event(DOUBLE_PRESS);
+    app.service();
+    TEST_ASSERT_EQUAL(0, app.current_active_sm);
+    TEST_ASSERT_EQUAL(ACTIVE_TIMER_VIEW, app.current_view);
+    TEST_ASSERT_EQUAL(RUNNING, active_sm()->get_state());
+    TEST_ASSERT_EQUAL(1, tone_count);
+    TEST_ASSERT_EQUAL(start_cue_tone(), last_tone_frequency);
+}
+
+void test_running_a_ringing_timer_again_while_another_rings_keeps_the_alarm_on(void)
+{
+    for (uint8_t index = 0; index < 2; index++)
+    {
+        app.state_machines[index].timer.original_time = 1;
+        app.state_machines[index].handle_event(SINGLE_PRESS);
+    }
+    app.process_timer_transitions();
+    app.handle_event(SECOND_TICK);
+    tone_count = 0;
+
+    app.handle_event(DOUBLE_PRESS);
+    app.service();
+    TEST_ASSERT_EQUAL(RUNNING, app.state_machines[0].get_state());
+    TEST_ASSERT_EQUAL(1, app.current_active_sm);
+    TEST_ASSERT_EQUAL(0, tone_count);
+    TEST_ASSERT_FALSE(app.buzzer.is_finished());
+}
+
 static void tick_seconds(uint8_t seconds)
 {
     for (uint8_t second = 0; second < seconds; second++)
@@ -669,6 +715,8 @@ int main()
     RUN_TEST(test_simultaneous_expirations_keep_alarm_on_until_last_timer_stops);
     RUN_TEST(test_ringing_timer_expires_as_another_timer_starts_ringing);
     RUN_TEST(test_repeated_inputs_drain_transition_queue);
+    RUN_TEST(test_double_press_runs_a_ringing_timer_again_with_the_start_cue);
+    RUN_TEST(test_running_a_ringing_timer_again_while_another_rings_keeps_the_alarm_on);
 
     RUN_TEST(test_sleep_resets_selected_timer_and_view);
     RUN_TEST(test_idle_selection_returns_to_running_timer_after_ten_seconds);
