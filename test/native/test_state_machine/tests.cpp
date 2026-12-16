@@ -273,7 +273,7 @@ void test_elapsed_time_starts_over_the_next_time_it_runs(void)
 {
     run_until_ringing(&sm, 3);
     sm.handle_event(SECOND_TICK);
-    sm.handle_event(SINGLE_PRESS);
+    sm.handle_event(LONG_PRESS);
 
     run_until_ringing(&sm, 3);
     TEST_ASSERT_EQUAL(3, sm.get_elapsed_time());
@@ -292,6 +292,76 @@ void test_when_ringing_it_shows_the_total_time(void)
     run_until_ringing(&sm, 3);
     sm.handle_event(SECOND_TICK);
     TEST_ASSERT_EQUAL(4, sm.get_ringing_display_time());
+}
+
+void test_when_ringing_long_press_clears_it(void)
+{
+    run_until_ringing(&sm, 3);
+    sm.handle_event(LONG_PRESS);
+    TEST_ASSERT_TRUE(sm.is_idle());
+    TEST_ASSERT_EQUAL(0, sm.get_elapsed_time());
+}
+
+void show_while_ringing(ringing_display_t display)
+{
+    for (uint8_t i = 0; i < RINGING_DISPLAY_COUNT && sm.ringing_display != display; i++)
+        sm.handle_event(CW_PRESSED_ROTATION);
+    TEST_ASSERT_EQUAL(display, sm.ringing_display);
+}
+
+void test_when_ringing_press_on_the_set_time_sets_the_same_time_again(void)
+{
+    run_until_ringing(&sm, 3);
+    sm.handle_event(SECOND_TICK);
+    show_while_ringing(SHOW_TARGET_TIME);
+    sm.handle_event(SINGLE_PRESS);
+    TEST_ASSERT_EQUAL(SET_TIME, sm.get_state());
+    TEST_ASSERT_EQUAL(3, sm.get_target_time());
+    TEST_ASSERT_EQUAL(0, sm.get_elapsed_time());
+
+    sm.handle_event(SINGLE_PRESS);
+    TEST_ASSERT_EQUAL(RUNNING, sm.get_state());
+    TEST_ASSERT_FALSE(sm.is_stopwatch);
+    TEST_ASSERT_EQUAL(3, sm.get_time_left());
+}
+
+void test_the_set_time_opened_from_a_ringing_timer_can_be_changed(void)
+{
+    run_until_ringing(&sm, 3);
+    show_while_ringing(SHOW_TARGET_TIME);
+    sm.handle_event(SINGLE_PRESS);
+    sm.handle_event(CW_ROTATION);
+    TEST_ASSERT_EQUAL(5, sm.get_target_time());
+}
+
+void test_when_ringing_press_on_the_total_time_starts_a_stopwatch_from_it(void)
+{
+    run_until_ringing(&sm, 3);
+    sm.handle_event(SECOND_TICK);
+    show_while_ringing(SHOW_TOTAL_TIME);
+    sm.handle_event(SINGLE_PRESS);
+    TEST_ASSERT_EQUAL(RUNNING, sm.get_state());
+    TEST_ASSERT_TRUE(sm.is_stopwatch);
+    TEST_ASSERT_EQUAL(0, sm.get_target_time());
+    TEST_ASSERT_EQUAL(4, sm.get_elapsed_time());
+
+    for (uint16_t i = 0; i < RINGING_TIMEOUT; i++)
+        sm.handle_event(SECOND_TICK);
+    TEST_ASSERT_EQUAL(RUNNING, sm.get_state());
+    TEST_ASSERT_EQUAL(4 + RINGING_TIMEOUT, sm.get_elapsed_time());
+}
+
+void test_when_ringing_press_on_the_overdue_time_starts_a_stopwatch_from_it(void)
+{
+    run_until_ringing(&sm, 3);
+    sm.handle_event(SECOND_TICK);
+    sm.handle_event(SECOND_TICK);
+    show_while_ringing(SHOW_OVERDUE_TIME);
+    sm.handle_event(SINGLE_PRESS);
+    TEST_ASSERT_EQUAL(RUNNING, sm.get_state());
+    TEST_ASSERT_TRUE(sm.is_stopwatch);
+    TEST_ASSERT_EQUAL(0, sm.get_target_time());
+    TEST_ASSERT_EQUAL(2, sm.get_elapsed_time());
 }
 
 void test_when_ringing_double_press_runs_it_again_with_the_same_time(void)
@@ -365,7 +435,7 @@ void test_it_shows_the_total_time_again_the_next_time_it_rings(void)
 {
     run_until_ringing(&sm, 3);
     sm.handle_event(CW_PRESSED_ROTATION);
-    sm.handle_event(SINGLE_PRESS);
+    sm.handle_event(LONG_PRESS);
 
     run_until_ringing(&sm, 3);
     TEST_ASSERT_EQUAL(SHOW_TOTAL_TIME, sm.ringing_display);
@@ -554,6 +624,11 @@ int main()
     RUN_TEST(test_elapsed_time_starts_over_the_next_time_it_runs);
     RUN_TEST(test_elapsed_time_doesnt_overflow);
     RUN_TEST(test_when_ringing_it_shows_the_total_time);
+    RUN_TEST(test_when_ringing_long_press_clears_it);
+    RUN_TEST(test_when_ringing_press_on_the_set_time_sets_the_same_time_again);
+    RUN_TEST(test_the_set_time_opened_from_a_ringing_timer_can_be_changed);
+    RUN_TEST(test_when_ringing_press_on_the_total_time_starts_a_stopwatch_from_it);
+    RUN_TEST(test_when_ringing_press_on_the_overdue_time_starts_a_stopwatch_from_it);
     RUN_TEST(test_when_ringing_double_press_runs_it_again_with_the_same_time);
     RUN_TEST(test_it_runs_again_with_the_time_it_was_changed_to_while_running);
     RUN_TEST(test_when_ringing_cw_pressed_rotation_cycles_through_target_overdue_and_total_time);

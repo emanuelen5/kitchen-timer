@@ -334,11 +334,11 @@ void test_simultaneous_expirations_keep_alarm_on_until_last_timer_stops(void)
     TEST_ASSERT_EQUAL(0, app.current_active_sm);
     TEST_ASSERT_FALSE(app.buzzer.is_finished());
 
-    app.handle_event(SINGLE_PRESS);
+    app.handle_event(LONG_PRESS);
     TEST_ASSERT_EQUAL(1, app.current_active_sm);
     TEST_ASSERT_FALSE(app.buzzer.is_finished());
 
-    app.handle_event(SINGLE_PRESS);
+    app.handle_event(LONG_PRESS);
     TEST_ASSERT_TRUE(app.buzzer.is_finished());
 }
 
@@ -390,6 +390,36 @@ void test_double_press_runs_a_ringing_timer_again_with_the_start_cue(void)
     TEST_ASSERT_EQUAL(0, app.current_active_sm);
     TEST_ASSERT_EQUAL(ACTIVE_TIMER_VIEW, app.current_view);
     TEST_ASSERT_EQUAL(RUNNING, active_sm()->get_state());
+    TEST_ASSERT_EQUAL(1, tone_count);
+    TEST_ASSERT_EQUAL(start_cue_tone(), last_tone_frequency);
+}
+
+static void show_while_ringing(ringing_display_t display)
+{
+    for (uint8_t i = 0; i < RINGING_DISPLAY_COUNT && active_sm()->ringing_display != display; i++)
+        app.handle_event(CW_PRESSED_ROTATION);
+    TEST_ASSERT_EQUAL(display, active_sm()->ringing_display);
+}
+
+void test_press_on_the_set_time_of_a_ringing_timer_silences_it(void)
+{
+    ring_the_active_timer();
+    show_while_ringing(SHOW_TARGET_TIME);
+    app.handle_event(SINGLE_PRESS);
+    app.service();
+    TEST_ASSERT_EQUAL(SET_TIME, active_sm()->get_state());
+    TEST_ASSERT_EQUAL(0, tone_count);
+    TEST_ASSERT_TRUE(app.buzzer.is_finished());
+}
+
+void test_press_on_the_total_time_of_a_ringing_timer_starts_a_stopwatch_with_the_start_cue(void)
+{
+    ring_the_active_timer();
+    show_while_ringing(SHOW_TOTAL_TIME);
+    app.handle_event(SINGLE_PRESS);
+    app.service();
+    TEST_ASSERT_EQUAL(RUNNING, active_sm()->get_state());
+    TEST_ASSERT_TRUE(active_sm()->is_stopwatch);
     TEST_ASSERT_EQUAL(1, tone_count);
     TEST_ASSERT_EQUAL(start_cue_tone(), last_tone_frequency);
 }
@@ -716,6 +746,8 @@ int main()
     RUN_TEST(test_ringing_timer_expires_as_another_timer_starts_ringing);
     RUN_TEST(test_repeated_inputs_drain_transition_queue);
     RUN_TEST(test_double_press_runs_a_ringing_timer_again_with_the_start_cue);
+    RUN_TEST(test_press_on_the_set_time_of_a_ringing_timer_silences_it);
+    RUN_TEST(test_press_on_the_total_time_of_a_ringing_timer_starts_a_stopwatch_with_the_start_cue);
     RUN_TEST(test_running_a_ringing_timer_again_while_another_rings_keeps_the_alarm_on);
 
     RUN_TEST(test_sleep_resets_selected_timer_and_view);

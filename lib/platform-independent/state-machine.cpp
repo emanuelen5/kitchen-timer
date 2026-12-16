@@ -21,6 +21,25 @@ void state_machine_t::set_ringing_display(ringing_display_t new_ringing_display)
     this->millis_of_ringing_display_change = millis();
 }
 
+// For a ringing timer: opens what is most like the time it shows. That is the
+// time it was set to, to be started again or changed first, or a stopwatch
+// that carries on from the overdue or total time.
+void state_machine_t::open_what_is_shown()
+{
+    if (this->ringing_display == SHOW_TARGET_TIME)
+    {
+        this->timer.elapsed_time = 0;
+        this->set_state(SET_TIME);
+        return;
+    }
+
+    const uint16_t shown_time = this->get_ringing_display_time();
+    this->timer.reset();
+    this->timer.elapsed_time = shown_time;
+    this->is_stopwatch = true;
+    this->set_state(RUNNING);
+}
+
 void state_machine_t::reset()
 {
     this->timer.reset();
@@ -258,6 +277,9 @@ void state_machine_t::handle_event(event_t event)
         switch (event)
         {
         case SINGLE_PRESS:
+            this->open_what_is_shown();
+            break;
+
         case LONG_PRESS:
             this->reset();
             break;

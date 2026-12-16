@@ -23,6 +23,6 @@ The kitchen timer application runs fully:
 - A long press deletes the current timer.
 - The LED matrix renders the timer state and counts down in real time.
 - The buzzer sounds when a timer expires, with one of the chosen melodies at random.
-- When a timer rings, a press stops it, a double press runs it again with the same time, and holding the button while rotating shows the time it was set to (SET), how long it is overdue (OVER) or the total time (SUM).
+- When a timer rings, a long press clears it, a double press runs it again with the same time, and holding the button while rotating shows the time it was set to (SET), how long it is overdue (OVER) or the total time (SUM). A single press opens what fits the time shown: on SET, the time to start it again or to change it first, and on OVER or SUM, a stopwatch that carries on from that time.
 - In the melody setting, rotating plays each melody, a single press adds the shown melody to the chosen ones or takes it away (the dots along the bottom), and a long press saves them and goes back.
 - Serial commands can be sent over UART to control and inspect the application.

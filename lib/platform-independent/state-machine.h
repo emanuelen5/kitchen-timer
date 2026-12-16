@@ -50,6 +50,7 @@ struct state_machine_t
     void reset();
     void set_state(state_t new_state);
     void set_ringing_display(ringing_display_t new_ringing_display);
+    void open_what_is_shown();
     void adjust_target_time(event_t rotation_event);
     void handle_event(event_t event);
     void service();
