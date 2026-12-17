@@ -1107,7 +1107,7 @@ function renderProps() {
   const count = $('stats').querySelector('span');
   count.textContent = `${entries} / ${project.maxEntries} entries`;
   count.className = over ? 'over' : '';
-  count.title = 'Notes and pauses in the array. The buzzer indexes them with a uint8_t.';
+  count.title = 'Notes and pauses in the array. Each takes 3 bytes of flash: building the firmware tells if they fit.';
 
   const refs = references(current);
   const original = current.source ? savedBySource[current.source]?.enum : null;

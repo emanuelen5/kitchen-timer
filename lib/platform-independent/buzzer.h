@@ -23,7 +23,7 @@ private:
     static constexpr uint8_t REPEAT_FOREVER = 255;
     const Note *notes;
     uint16_t beat_ms;     // Length of one Note::beats in this melody
-    uint8_t note_index;   // The next note to schedule
+    uint16_t note_index;  // The next note to schedule
     uint16_t next_due_at; // millis() value when that note should start
     bool reached_end;     // The silence after the last note is scheduled
     uint8_t volume;

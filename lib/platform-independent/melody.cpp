@@ -14,7 +14,7 @@
 static_assert(sizeof(melodies) / sizeof(melodies[0]) == melody_count, "A melody for each MelodyType");
 static_assert(sizeof(sounds) / sizeof(sounds[0]) == sound_count, "A sound for each OtherSound");
 
-const Note read_note(const Note *melody, uint8_t index)
+const Note read_note(const Note *melody, uint16_t index)
 {
     Note note = {
         (Tone)pgm_read_word_near(&melody[index].pitch),

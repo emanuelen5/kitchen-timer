@@ -108,7 +108,7 @@ constexpr MelodySet melody_set_of(MelodyType melody)
     return (MelodySet)(1U << melody);
 }
 
-const Note read_note(const Note *melody, uint8_t index);
+const Note read_note(const Note *melody, uint16_t index);
 Melody get_melody(MelodyType melody);
 Melody get_other_sound(OtherSound cue);
 bool is_end_of_melody(const Note* note);

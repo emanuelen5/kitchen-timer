@@ -348,6 +348,13 @@ class TestApply:
         assert '["NoteC8", 255],\n    ["NoteC8", 45],\n    ["NotePause", 1]\n' in changes[path("beep.json")]
         assert "{NoteC8, 255},\n    {NoteC8, 45},\n    {NotePause, 1}," in changes[ms.ALL_PATH]
 
+    def test_a_melody_can_have_a_thousand_notes_with_pauses(self, root):
+        source = ms.load(root)
+        model = model_of(source)
+        melody(model, "beep")["notes"] = [["NoteC4", 1], [ms.PAUSE, 1], ["NoteD4", 1], [ms.PAUSE, 1]] * 500
+        ms.write(source, ms.apply(source, model))
+        assert 2000 == len(ms.load(root).by_name["beep"].notes)
+
     def test_diff_shows_new_and_deleted_files_before_the_generated_ones(self, root):
         source = ms.load(root)
         model = model_of(source)
@@ -410,7 +417,7 @@ class TestValidation:
             (dict(notes=[]), "needs a length"),
             (dict(notes=[["NoteX", 1]]), "invalid note"),
             (dict(notes=[["NoteC4", -1]]), "invalid note"),
-            (dict(notes=[["NoteC4", 1], ["NoteD4", 1]] * 128), "more than the buzzer can index"),
+            (dict(notes=[["NoteC4", 1], ["NoteD4", 1]] * (ms.MAX_ENTRIES // 2 + 1)), "more than fits in the flash"),
             (dict(source="nope"), "unknown source"),
             (dict(source="tune"), "More than one melody claims"),
             (dict(bpm=None), "tempo"),

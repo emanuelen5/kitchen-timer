@@ -185,6 +185,30 @@ void test_repeating_forever_keeps_the_rhythm(void)
     }
 }
 
+void test_plays_a_melody_with_thousands_of_notes_and_repeats_it(void)
+{
+    const uint16_t count = 3000;
+    const Tone tones[] = {NoteC6, NoteD6, NoteE6, NoteF6, NoteG6}; // So that it doesn't repeat every 256 notes
+    std::vector<Note> notes;
+    for (uint16_t i = 0; i < count; i++)
+        notes.push_back({tones[i % 5], 1});
+    notes.push_back(end_of_melody);
+    const Melody melody = {notes.data(), 20};
+
+    Buzzer buzzer;
+    buzzer.start_melody(melody, 1);
+    run_for(buzzer, count * 20);
+    run_for(buzzer, count * 20 + 1);
+
+    TEST_ASSERT_EQUAL(2 * count + 1, played.size());
+    for (uint16_t i = 0; i < 2 * count; i++)
+    {
+        TEST_ASSERT_EQUAL_UINT16((uint16_t)(start + 1 + 20UL * i), played[i].at);
+        TEST_ASSERT_EQUAL_UINT16(tones[i % count % 5], played[i].frequency);
+    }
+    TEST_ASSERT_TRUE(buzzer.is_finished());
+}
+
 void test_the_tempo_sets_the_note_lengths(void)
 {
     // 60 quarter notes per minute make a sixteenth note 250 ms
@@ -277,6 +301,7 @@ int main()
     RUN_TEST(test_finishes_when_the_last_note_ends);
     RUN_TEST(test_repeats_continue_without_a_gap);
     RUN_TEST(test_repeating_forever_keeps_the_rhythm);
+    RUN_TEST(test_plays_a_melody_with_thousands_of_notes_and_repeats_it);
     RUN_TEST(test_the_tempo_sets_the_note_lengths);
     RUN_TEST(test_bpm_gives_the_sixteenth_note_in_whole_milliseconds);
     RUN_TEST(test_stop_cancels_the_scheduled_tone);

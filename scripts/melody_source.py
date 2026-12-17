@@ -52,8 +52,9 @@ SUFFIX = ".json"
 
 PAUSE = "NotePause"
 MAX_BEATS = 255  # Note::beats is a uint8_t
-# Buzzer::note_index is a uint8_t, and the end_of_melody entry needs an index too
-MAX_ENTRIES = 255
+# Each entry takes 3 bytes of the 28 kB of flash, and the code needs most of it.
+# This many wouldn't fit. Building the firmware tells if fewer do.
+MAX_ENTRIES = 4000
 # Tempos in quarter notes (4 Note::beats) per minute, written as BPM(n)
 MIN_BPM = 10
 MAX_BPM = 500
@@ -249,7 +250,7 @@ def check_melody(label, bpm, raw_notes, tones):
     if not normalized:
         errors.append(f"{label}: a melody needs a length (at least one note or pause)")
     if len(normalized) > MAX_ENTRIES:
-        errors.append(f"{label}: {len(normalized)} notes and pauses is more than the buzzer can index ({MAX_ENTRIES})")
+        errors.append(f"{label}: {len(normalized)} notes and pauses is more than fits in the flash ({MAX_ENTRIES} at most)")
     if bpm_ok and normalized:
         longest = max(beats for _, beats in normalized)
         if longest * beat_ms(bpm) > MAX_ENTRY_MS:
