@@ -14,11 +14,13 @@
 static_assert(sizeof(melodies) / sizeof(melodies[0]) == melody_count, "A melody for each MelodyType");
 static_assert(sizeof(sounds) / sizeof(sounds[0]) == sound_count, "A sound for each OtherSound");
 
-const Note read_note(const Note *melody, uint16_t index)
+const Note read_note(const Melody &melody, uint16_t index)
 {
+    const uint8_t packed = pgm_read_byte_near(&melody.notes[index].packed);
+    const uint8_t tone_position = packed >> 2;
     Note note = {
-        (Tone)pgm_read_word_near(&melody[index].pitch),
-        pgm_read_byte_near(&melody[index].beats),
+        (Tone)pgm_read_word_near(&melody.tones[tone_position]),
+        (uint8_t)((packed & 0b11) + 1),
     };
     return note;
 }
@@ -26,7 +28,9 @@ const Note read_note(const Note *melody, uint16_t index)
 static Melody read_melody(const Melody *table, uint8_t index)
 {
     Melody melody = {
-        (const Note *)pgm_read_word_near(&table[index].notes),
+        (const StoredNote *)pgm_read_word_near(&table[index].notes),
+        (const Tone *)pgm_read_word_near(&table[index].tones),
+        pgm_read_word_near(&table[index].note_count),
         pgm_read_word_near(&table[index].beat_ms),
     };
     return melody;
@@ -48,11 +52,6 @@ Melody get_other_sound(OtherSound sound)
         return read_melody(sounds, 0);
     }
     return read_melody(sounds, sound);
-}
-
-bool is_end_of_melody(const Note *note)
-{
-    return note->pitch == NotePause && note->beats == 0;
 }
 
 MelodyType pick_melody(MelodySet melodies, uint16_t random)

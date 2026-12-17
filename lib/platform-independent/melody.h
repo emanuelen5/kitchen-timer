@@ -85,7 +85,16 @@ struct Note
     uint8_t beats; // Length in sixteenth notes
 };
 
-constexpr struct Note end_of_melody = {NotePause, 0};
+// A note as the flash has it, in a byte. Longer notes are stored as several in
+// a row, which sound like one.
+struct StoredNote
+{
+    uint8_t packed; // A position in Melody::tones in the upper 6 bits, beats - 1 in the lower 2
+
+    // With 1 to 4 beats
+    constexpr StoredNote(uint8_t tone_position, uint8_t beats) : packed(tone_position << 2 | (beats - 1)) {}
+};
+static_assert(sizeof(StoredNote) == 1, "Long melodies need small notes to fit in the flash");
 
 // The length in ms of one Note::beats (a sixteenth note) at a tempo of `bpm`
 // quarter notes per minute, rounded to whole milliseconds. For Melody::beat_ms,
@@ -94,8 +103,10 @@ constexpr struct Note end_of_melody = {NotePause, 0};
 
 struct Melody
 {
-    const Note *notes; // Ends with end_of_melody
-    uint16_t beat_ms;  // Length of one Note::beats, from BPM()
+    const StoredNote *notes;
+    const Tone *tones;   // The ones that the notes use, at most 64
+    uint16_t note_count; // Of StoredNotes
+    uint16_t beat_ms;    // Length of one Note::beats, from BPM()
 };
 
 // A set of melodies: bit n is MelodyType n
@@ -108,10 +119,9 @@ constexpr MelodySet melody_set_of(MelodyType melody)
     return (MelodySet)(1U << melody);
 }
 
-const Note read_note(const Note *melody, uint16_t index);
+const Note read_note(const Melody &melody, uint16_t index);
 Melody get_melody(MelodyType melody);
 Melody get_other_sound(OtherSound cue);
-bool is_end_of_melody(const Note* note);
 
 // One of the melodies in `melodies` (the first melody if there are none),
 // chosen by `random`. Over `random` from 0 up, it goes through them in the

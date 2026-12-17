@@ -43,6 +43,24 @@ void test_picks_the_first_melody_from_an_empty_set(void)
     TEST_ASSERT_EQUAL(first_melody, pick_melody(0, 5));
 }
 
+void test_reads_stored_notes(void)
+{
+    Tone tones[64];
+    for (uint8_t i = 0; i < 64; i++)
+        tones[i] = (Tone)(1000 + i);
+    const StoredNote notes[] = {{0, 1}, {1, 4}, {63, 1}, {63, 4}};
+    const Melody melody = {notes, tones, 4, BPM(150)};
+
+    TEST_ASSERT_EQUAL(1000, read_note(melody, 0).pitch);
+    TEST_ASSERT_EQUAL(1, read_note(melody, 0).beats);
+    TEST_ASSERT_EQUAL(1001, read_note(melody, 1).pitch);
+    TEST_ASSERT_EQUAL(4, read_note(melody, 1).beats);
+    TEST_ASSERT_EQUAL(1063, read_note(melody, 2).pitch);
+    TEST_ASSERT_EQUAL(1, read_note(melody, 2).beats);
+    TEST_ASSERT_EQUAL(1063, read_note(melody, 3).pitch);
+    TEST_ASSERT_EQUAL(4, read_note(melody, 3).beats);
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -51,6 +69,7 @@ int main()
     RUN_TEST(test_goes_through_the_melodies_in_order_and_starts_over);
     RUN_TEST(test_picks_any_of_all_melodies);
     RUN_TEST(test_picks_the_first_melody_from_an_empty_set);
+    RUN_TEST(test_reads_stored_notes);
 
     UNITY_END();
 }

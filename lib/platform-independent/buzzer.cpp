@@ -12,8 +12,7 @@ void schedule_tone(uint16_t due_at, uint16_t frequency, uint8_t volume);
 void cancel_scheduled_tone(void);
 uint16_t millis(void);
 
-Buzzer::Buzzer() : notes(nullptr),
-                   beat_ms(0),
+Buzzer::Buzzer() : melody{nullptr, nullptr, 0, 0},
                    note_index(0),
                    next_due_at(0),
                    reached_end(false),
@@ -29,8 +28,7 @@ void Buzzer::start_melody(MelodyType melody, uint8_t repeats)
 
 void Buzzer::start_melody(const Melody &melody, uint8_t repeats)
 {
-    this->notes = melody.notes;
-    this->beat_ms = melody.beat_ms;
+    this->melody = melody;
     this->repeats = repeats;
     this->note_index = 0;
     this->reached_end = false;
@@ -44,7 +42,7 @@ void Buzzer::start_melody(const Melody &melody, uint8_t repeats)
 
 void Buzzer::service(void)
 {
-    const bool is_playing = this->notes != nullptr && !this->reached_end;
+    const bool is_playing = this->melody.notes != nullptr && !this->reached_end;
     if (!is_playing || tone_is_scheduled())
         return;
 
@@ -53,19 +51,16 @@ void Buzzer::service(void)
 
 void Buzzer::schedule_next_note(void)
 {
-    Note note = read_note(this->notes, this->note_index);
-
-    const bool should_repeat = is_end_of_melody(&note) && this->repeats > 0;
+    const bool should_repeat = this->note_index == this->melody.note_count && this->repeats > 0;
     if (should_repeat)
     {
         if (this->repeats != REPEAT_FOREVER)
             this->repeats--;
         // Continues from the end of the last round, so the rhythm keeps going
         this->note_index = 0;
-        note = read_note(this->notes, this->note_index);
     }
 
-    if (is_end_of_melody(&note))
+    if (this->note_index == this->melody.note_count)
     {
         // Silence when the last note ends
         this->reached_end = true;
@@ -73,14 +68,15 @@ void Buzzer::schedule_next_note(void)
         return;
     }
 
+    const Note note = read_note(this->melody, this->note_index);
     schedule_tone(this->next_due_at, note.pitch, this->volume);
-    this->next_due_at += this->beat_ms * note.beats;
+    this->next_due_at += this->melody.beat_ms * note.beats;
     this->note_index++;
 }
 
 void Buzzer::stop(void)
 {
-    this->notes = nullptr;
+    this->melody.notes = nullptr;
     cancel_scheduled_tone();
 }
 
@@ -95,7 +91,7 @@ void Buzzer::set_volume(uint8_t volume)
 
 bool Buzzer::is_finished(void)
 {
-    if (this->notes == nullptr)
+    if (this->melody.notes == nullptr)
         return true;
 
     // Finished once the silence after the last note has started

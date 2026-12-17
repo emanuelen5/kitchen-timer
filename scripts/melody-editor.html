@@ -503,14 +503,12 @@ function toEntries(m) {
     t = n.start + n.len;
   }
   if (m.length > t) push(PAUSE, m.length - t);
-  // Note::beats is a uint8_t
-  const split = [];
-  for (const [name, beats] of out) {
-    let left = beats;
-    while (left > project.maxBeats) { split.push([name, project.maxBeats]); left -= project.maxBeats; }
-    split.push([name, left]);
-  }
-  return split;
+  return out;
+}
+
+// How many the firmware stores the entries as: a byte each, with the long ones split into several
+function storedNoteCount(entries) {
+  return entries.reduce((count, [, beats]) => count + Math.ceil(beats / project.maxStoredBeats), 0);
 }
 
 function serializeModel() {
@@ -1101,13 +1099,13 @@ function renderProps() {
     ? 'Cannot be made faster: the notes and pauses have no common factor to divide by'
     : `Make every note and pause shorter by the factor: faster. Possible factors: ${divisors.join(', ')}`;
 
-  const entries = toEntries(current).length;
-  const over = entries > project.maxEntries;
+  const stored = storedNoteCount(toEntries(current));
+  const over = stored > project.maxStoredNotes;
   $('stats').innerHTML = `${current.length} beats · ${formatSeconds(current, current.length)} · <span></span>`;
   const count = $('stats').querySelector('span');
-  count.textContent = `${entries} / ${project.maxEntries} entries`;
+  count.textContent = `${stored} / ${project.maxStoredNotes} bytes`;
   count.className = over ? 'over' : '';
-  count.title = 'Notes and pauses in the array. Each takes 3 bytes of flash: building the firmware tells if they fit.';
+  count.title = `What the notes take of the flash: a byte for each note and pause, or for every ${project.maxStoredBeats} beats of the longer ones. Building the firmware tells if they fit.`;
 
   const refs = references(current);
   const original = current.source ? savedBySource[current.source]?.enum : null;

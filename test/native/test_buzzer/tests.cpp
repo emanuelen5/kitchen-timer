@@ -66,20 +66,22 @@ static void assert_played(const std::vector<PlayedTone> &expected)
 // 150 quarter notes per minute make a sixteenth note (one Note::beats) 100 ms
 const uint16_t beat = 100;
 
-const Note three_notes_notes[] = {
-    {NoteC6, 1},
-    {NotePause, 2},
-    {NoteE6, 3},
-    end_of_melody,
+// Positions in these tones
+enum { pause, a5, c6, e6 };
+const Tone tones[] = {NotePause, NoteA5, NoteC6, NoteE6};
+
+const StoredNote three_notes_notes[] = {
+    {c6, 1},
+    {pause, 2},
+    {e6, 3},
 };
-const Melody three_notes = {three_notes_notes, BPM(150)};
+const Melody three_notes = {three_notes_notes, tones, 3, BPM(150)};
 const uint16_t three_notes_ms = 6 * beat;
 
-const Note one_note_notes[] = {
-    {NoteA5, 1},
-    end_of_melody,
+const StoredNote one_note_notes[] = {
+    {a5, 1},
 };
-const Melody one_note = {one_note_notes, BPM(150)};
+const Melody one_note = {one_note_notes, tones, 1, BPM(150)};
 
 const uint16_t start = 1000;
 // Started on the tick after start_melody(), then back to back
@@ -170,18 +172,19 @@ void test_repeats_continue_without_a_gap(void)
 
 void test_repeating_forever_keeps_the_rhythm(void)
 {
-    // A beep of 8 beats, then a pause of 8 beats, at the tempo in melody.cpp
+    // A beep of 8 beats, then a pause of 8 beats, at the tempo in melody.cpp.
+    // Each is stored as two of 4 beats.
     const uint16_t half_period = 8 * get_melody(beep).beat_ms;
     Buzzer buzzer;
     buzzer.start_melody(beep); // Repeats forever by default
     run_for(buzzer, 40 * half_period, 30);
 
     TEST_ASSERT_FALSE(buzzer.is_finished());
-    TEST_ASSERT_EQUAL(40, played.size());
+    TEST_ASSERT_EQUAL(80, played.size());
     for (uint16_t i = 0; i < played.size(); i++)
     {
-        TEST_ASSERT_EQUAL_UINT16(start + 1 + i * half_period, played[i].at);
-        TEST_ASSERT_EQUAL_UINT16(i % 2 == 0 ? NoteC8 : NotePause, played[i].frequency);
+        TEST_ASSERT_EQUAL_UINT16(start + 1 + i * half_period / 2, played[i].at);
+        TEST_ASSERT_EQUAL_UINT16(i / 2 % 2 == 0 ? NoteC8 : NotePause, played[i].frequency);
     }
 }
 
@@ -189,11 +192,10 @@ void test_plays_a_melody_with_thousands_of_notes_and_repeats_it(void)
 {
     const uint16_t count = 3000;
     const Tone tones[] = {NoteC6, NoteD6, NoteE6, NoteF6, NoteG6}; // So that it doesn't repeat every 256 notes
-    std::vector<Note> notes;
+    std::vector<StoredNote> notes;
     for (uint16_t i = 0; i < count; i++)
-        notes.push_back({tones[i % 5], 1});
-    notes.push_back(end_of_melody);
-    const Melody melody = {notes.data(), 20};
+        notes.push_back({(uint8_t)(i % 5), 1});
+    const Melody melody = {notes.data(), tones, count, 20};
 
     Buzzer buzzer;
     buzzer.start_melody(melody, 1);
@@ -212,7 +214,7 @@ void test_plays_a_melody_with_thousands_of_notes_and_repeats_it(void)
 void test_the_tempo_sets_the_note_lengths(void)
 {
     // 60 quarter notes per minute make a sixteenth note 250 ms
-    const Melody slow = {three_notes_notes, BPM(60)};
+    const Melody slow = {three_notes_notes, tones, 3, BPM(60)};
     Buzzer buzzer;
     buzzer.start_melody(slow, 0);
     run_for(buzzer, 6 * 250 + 100);

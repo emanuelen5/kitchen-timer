@@ -51,16 +51,16 @@ ALL_PATH = FOLDER / "__all__.h"
 SUFFIX = ".json"
 
 PAUSE = "NotePause"
-MAX_BEATS = 255  # Note::beats is a uint8_t
-# Each entry takes 3 bytes of the 28 kB of flash, and the code needs most of it.
-# This many wouldn't fit. Building the firmware tells if fewer do.
-MAX_ENTRIES = 4000
+# A StoredNote has 2 bits for its beats, and 6 for its tone
+MAX_STORED_BEATS = 4
+MAX_TONES = 64  # in one melody, with the pause
+# Each StoredNote takes a byte of the 28 kB of flash, and the code needs most of
+# it. This many wouldn't fit. Building the firmware tells if fewer do.
+MAX_STORED_NOTES = 8000
 # Tempos in quarter notes (4 Note::beats) per minute, written as BPM(n)
 MIN_BPM = 10
 MAX_BPM = 500
 DEFAULT_BPM = 120  # for new melodies
-# The buzzer counts a time more than this far ahead as already passed
-MAX_ENTRY_MS = 32767
 # The device saves which melodies a ringing timer picks from as a bit each in
 # 16 bits, with one bit left over to tell an unwritten setting apart
 MAX_MELODIES = 15
@@ -118,15 +118,14 @@ CPP_KEYWORDS = set(
 # Names in melody.h/melody.cpp that a melody must not take
 OTHER_NAMES = {
     "Note",
+    "StoredNote",
     "Tone",
     "Melody",
     "BPM",
-    "end_of_melody",
     "read_note",
     "read_melody",
     "get_melody",
     "get_other_sound",
-    "is_end_of_melody",
     "MelodySet",
     "all_melodies",
     "melody_set_of",
@@ -202,7 +201,7 @@ def show(value):
 
 
 def normalize(notes):
-    """Drop empty entries, merge adjacent entries of the same tone and split entries over MAX_BEATS.
+    """Drop empty entries and merge adjacent entries of the same tone.
 
     Two touching notes of the same tone sound like one long note on the buzzer.
     """
@@ -214,11 +213,16 @@ def normalize(notes):
             merged[-1] = (tone, merged[-1][1] + beats)
         else:
             merged.append((tone, beats))
+    return merged
+
+
+def stored_notes(notes):
+    """The notes as the flash has them, with those over MAX_STORED_BEATS split into several."""
     result = []
-    for tone, beats in merged:
-        while beats > MAX_BEATS:
-            result.append((tone, MAX_BEATS))
-            beats -= MAX_BEATS
+    for tone, beats in normalize(notes):
+        while beats > MAX_STORED_BEATS:
+            result.append((tone, MAX_STORED_BEATS))
+            beats -= MAX_STORED_BEATS
         result.append((tone, beats))
     return result
 
@@ -246,18 +250,14 @@ def check_melody(label, bpm, raw_notes, tones):
             errors.append(f"{label}: invalid note {show(entry)}, expected [tone, beats]")
             continue
         notes.append((entry[0], entry[1]))
-    normalized = normalize(notes)
-    if not normalized:
+    stored = stored_notes(notes)
+    if not stored:
         errors.append(f"{label}: a melody needs a length (at least one note or pause)")
-    if len(normalized) > MAX_ENTRIES:
-        errors.append(f"{label}: {len(normalized)} notes and pauses is more than fits in the flash ({MAX_ENTRIES} at most)")
-    if bpm_ok and normalized:
-        longest = max(beats for _, beats in normalized)
-        if longest * beat_ms(bpm) > MAX_ENTRY_MS:
-            errors.append(
-                f"{label}: a note or pause of {longest} beats is longer than the buzzer can wait for"
-                f" ({MAX_ENTRY_MS / 1000:.1f} s) at {bpm} BPM"
-            )
+    if len(stored) > MAX_STORED_NOTES:
+        errors.append(f"{label}: the notes take {len(stored)} bytes, more than fits in the flash ({MAX_STORED_NOTES} at most)")
+    tone_count = len({tone for tone, _ in stored})
+    if tone_count > MAX_TONES:
+        errors.append(f"{label}: uses {tone_count} different tones with the pause, and a melody can have {MAX_TONES}")
     return errors, notes
 
 
@@ -379,8 +379,8 @@ def to_json(source):
         "minBpm": MIN_BPM,
         "maxBpm": MAX_BPM,
         "defaultBpm": DEFAULT_BPM,
-        "maxBeats": MAX_BEATS,
-        "maxEntries": MAX_ENTRIES,
+        "maxStoredBeats": MAX_STORED_BEATS,
+        "maxStoredNotes": MAX_STORED_NOTES,
         "pause": PAUSE,
         "tones": [{"name": n, "freq": f} for f, n in tones],
         "folder": FOLDER.as_posix(),
@@ -444,12 +444,19 @@ def generate_all(melodies):
     ]
     for group in GROUPS:
         for name, _, notes in melodies[group.key]:
-            lines += ["", f"PROGMEM const Note {name}_notes[] = {{"]
-            lines += [f"    {{{tone}, {beats}}}," for tone, beats in normalize(notes)]
-            lines += ["    end_of_melody,", "};"]
+            stored = stored_notes(notes)
+            tones = list(dict.fromkeys(tone for tone, _ in stored))
+            lines += ["", f"PROGMEM const Tone {name}_tones[] = {{"]
+            lines += [f"    {tone}," for tone in tones]
+            lines += ["};", f"PROGMEM const StoredNote {name}_notes[] = {{"]
+            lines += [f"    {{{tones.index(tone)}, {beats}}}, // {tone}" for tone, beats in stored]
+            lines += ["};"]
     for group in GROUPS:
         lines += ["", f"// In the order of {group.enum}", f"PROGMEM const Melody {group.table}[] = {{"]
-        lines += [f"    {{{name}_notes, BPM({bpm})}}," for name, bpm, _ in melodies[group.key]]
+        lines += [
+            f"    {{{name}_notes, {name}_tones, {len(stored_notes(notes))}, BPM({bpm})}},"
+            for name, bpm, notes in melodies[group.key]
+        ]
         lines.append("};")
     return "\n".join(lines) + "\n"
 
@@ -493,8 +500,8 @@ def parse_model(source, model):
     if errors:
         raise ValidationError(errors)
 
-    # A name is an enum value and the start of the name of its notes, both in
-    # the global namespace, and a file name
+    # A name is an enum value and the start of the names of its notes and tones,
+    # all in the global namespace, and a file name
     all_melodies = [m for g in GROUPS for m in groups[g.key]]
     reserved = (
         CPP_KEYWORDS
@@ -504,7 +511,7 @@ def parse_model(source, model):
         | {g.count for g in GROUPS}
         | {g.table for g in GROUPS}
     )
-    derived = {f"{m.enum}_notes": m.enum for m in all_melodies}
+    derived = {f"{m.enum}_{part}": f"{part} of {m.enum}" for m in all_melodies for part in ("notes", "tones")}
     seen = {}
     for melody in all_melodies:
         name = melody.enum
@@ -513,7 +520,7 @@ def parse_model(source, model):
         elif name in reserved:
             errors.append(f"The name {name} is already used for something else in melody.h/melody.cpp")
         elif name in derived:
-            errors.append(f"The name {name} clashes with the notes of {derived[name]}")
+            errors.append(f"The name {name} clashes with the {derived[name]}")
         elif name in seen:
             errors.append(f"The name {name} is used more than once")
         elif name.lower() in {n.lower() for n in seen}:
