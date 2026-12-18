@@ -25,8 +25,18 @@ bool tone_is_scheduled(void);
 void schedule_tone(uint16_t due_at, uint16_t frequency, uint8_t volume);
 void cancel_scheduled_tone(void); // Also silences the buzzer right away
 
-// Called from the 1 ms timer interrupt, after millis() has been incremented
-static inline __attribute__((always_inline)) void start_scheduled_tone_if_due(uint16_t now)
+// Called from the 1 ms timer interrupt, after millis() has been incremented:
+// whether change_tone_if_due() may have something to do. It runs on every
+// tick, so it is only a quick look, which may say yes when the mailbox is not
+// ready. schedule_tone() never leaves a due time in the past, so that looking
+// for the exact millisecond is enough.
+static inline __attribute__((always_inline)) bool tone_may_change(uint16_t now)
+{
+    return now == scheduled_tone.due_at;
+}
+
+// Called from a timer interrupt, when tone_may_change() has said so
+static inline __attribute__((always_inline)) void change_tone_if_due(uint16_t now)
 {
     // A signed difference, so that a time that has already passed also counts
     // as due, instead of waiting for millis() to wrap around to it

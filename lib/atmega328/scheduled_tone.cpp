@@ -1,4 +1,5 @@
 #include "scheduled_tone.h"
+#include "millis.h"
 #include <avr/io.h>
 #include <avr/interrupt.h>
 #include "util.h"
@@ -25,8 +26,17 @@ void schedule_tone(uint16_t due_at, uint16_t frequency, uint8_t volume)
     scheduled_tone.registers.ocr1 = registers.ocr1;
     scheduled_tone.registers.tccr1a = registers.tccr1a;
     scheduled_tone.registers.tccr1b = registers.tccr1b;
-    scheduled_tone.due_at = due_at;
+
+    // The interrupt looks for the millisecond when the tone is due, so a due
+    // time that has already passed (the main loop was late) becomes the next
+    // millisecond. With interrupts off, so that it can't pass in between.
+    uint8_t sreg = SREG;
+    cli();
+    const uint16_t now = millis();
+    const bool has_passed = (int16_t)(now - due_at) >= 0;
+    scheduled_tone.due_at = has_passed ? now + 1 : due_at;
     scheduled_tone_is_ready = true;
+    SREG = sreg;
 }
 
 void cancel_scheduled_tone(void)
