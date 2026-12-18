@@ -189,6 +189,17 @@ def read_and_dump_pages(s: Serial, path: Path, start: int, end: int):
         print(f"Dumped data to {path}")
 
 
+# What the last upload wrote, so that --only-changed can compare with it
+last_firmware_path = Path(".last-firmware.hex")
+
+
+def pages_changed_since_last_upload(pages: list[PageData]) -> list[PageData]:
+    if not last_firmware_path.exists():
+        return pages
+    last = {p.offset: p.data for p in read_all_pagedata(last_firmware_path)}
+    return [p for p in pages if last.get(p.offset) != p.data]
+
+
 def write_pages(serial: Serial, pages: list[PageData]):
     for page in pages:
         exchange_packets(
@@ -231,6 +242,11 @@ def main():
     parser.add_argument("--verbose", "-v", action="store_true")
     parser.add_argument("--dry-run", "-n", action="store_true")
     parser.add_argument("--boot", action="store_true", help="Boot the device on finish")
+    parser.add_argument(
+        "--only-changed",
+        action="store_true",
+        help="Only write the pages that differ from the last upload",
+    )
     pg_read = parser.add_argument_group("Reading flash memory")
     pg_read.add_argument(
         "--dump",
@@ -264,13 +280,16 @@ def main():
     verbose = args.verbose
 
     will_write = False
-    pages = []
+    pages = firmware = []
     if args.hexfile:
-        pages = create_pagedata(args.hexfile)
+        pages = firmware = create_pagedata(args.hexfile)
+        if args.only_changed:
+            pages = pages_changed_since_last_upload(firmware)
+            print(f"{len(pages)} of {len(firmware)} pages have changed.")
 
         will_write = pages and not args.dry_run
         if args.verbose and not will_write:
-            print_stats(args.hexfile, pages)
+            print_stats(args.hexfile, firmware)
 
     if not args.port:
         args.port = auto_detect_port_or_exit()
@@ -301,7 +320,10 @@ def main():
     check_signature(serial, expected_signature=b"\x1e\x95\x0f")
 
     if pages and not args.dry_run:
+        # Until all pages are written, the device doesn't have the last upload
+        last_firmware_path.unlink(missing_ok=True)
         write_pages(serial, pages)
+        write_all_pagedata(last_firmware_path, firmware)
 
     if args.dump:
         read_and_dump_pages(

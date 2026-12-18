@@ -117,6 +117,7 @@ pio run -e application
 ```
 
 Then use the programmer to upload the firmware to the device.
+With `--only-changed` it only writes the pages that differ from the last upload, which it saves in `.last-firmware.hex`.
 
 ### Melodies
 

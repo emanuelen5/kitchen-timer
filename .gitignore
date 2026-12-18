@@ -15,3 +15,6 @@ avrdude.conf
 avrdude.exe
 avrdude.pdb
 zadig-*.exe
+
+# What the programmer uploaded last
+.last-firmware.hex
