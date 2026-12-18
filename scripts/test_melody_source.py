@@ -29,20 +29,21 @@ HEADER = textwrap.dedent("""\
         NoteC8 = 4186,
     };
 
-    struct Note
+    struct StoredNote
     {
-        enum Tone pitch;
-        uint8_t beats;
+        uint8_t packed;
+        constexpr StoredNote(uint8_t tone_position, uint8_t beats) : packed(tone_position << 2 | (beats - 1)) {}
     };
-
-    constexpr struct Note end_of_melody = {NotePause, 0};
 
     #define BPM(bpm) ((60000U / 4 + (bpm) / 2) / (bpm))
 
     struct Melody
     {
-        const Note *notes;
+        const StoredNote *notes;
+        const Tone *tones;
+        uint16_t note_count;
         uint16_t beat_ms;
+        bool has_chords;
     };
 
     #endif // LIB_MELODY_H
@@ -219,11 +220,14 @@ class TestGenerate:
         assert "enum OtherSound\n{\n    started,\n    sound_count,\n};" in text
 
     def test_all(self):
-        text = ms.generate_all({"melodies": [("beep", 100, [("NoteC8", 300)])], "sounds": [("started", 120, [])]})
-        assert "PROGMEM const Note beep_notes[] = {\n    {NoteC8, 255},\n    {NoteC8, 45},\n    end_of_melody,\n};" in text
-        assert "PROGMEM const Note started_notes[] = {\n    end_of_melody,\n};" in text
-        assert "PROGMEM const Melody melodies[] = {\n    {beep_notes, BPM(100)},\n};" in text
-        assert "PROGMEM const Melody sounds[] = {\n    {started_notes, BPM(120)},\n};" in text
+        text = ms.generate_all({"melodies": [("beep", 100, [("NoteC8", 6), (ms.PAUSE, 4)])], "sounds": [("started", 120, [("NoteC4", 1)])]})
+        assert "MELODY_DATA const Tone beep_tones[] = {\n    NoteC8,\n    NotePause,\n};" in text
+        assert (
+            "MELODY_DATA const StoredNote beep_notes[] = {\n"
+            "    {0, 4}, // NoteC8\n    {0, 2}, // NoteC8\n    {1, 4}, // NotePause\n};"
+        ) in text
+        assert "PROGMEM const Melody melodies[] = {\n    {beep_notes, beep_tones, 3, BPM(100), false},\n};" in text
+        assert "PROGMEM const Melody sounds[] = {\n    {started_notes, started_tones, 1, BPM(120), false},\n};" in text
 
 
 class TestApply:
@@ -243,7 +247,9 @@ class TestApply:
         melody(model, "tune")["notes"] = [["NoteC4", 2], ["NoteC4", 3], ["NoteD4", 1], [ms.PAUSE, 1]]
         changes = ms.apply(source, model)
         assert [["NoteC4", 5], ["NoteD4", 1], [ms.PAUSE, 1]] == json.loads(changes[path("tune.json")])["notes"]
-        assert "    {NoteC4, 5},\n    {NoteD4, 1},\n    {NotePause, 1},\n    end_of_melody,\n};\n" in changes[ms.ALL_PATH]
+        assert (
+            "    {0, 4}, // NoteC4\n    {0, 1}, // NoteC4\n    {1, 1}, // NoteD4\n    {2, 1}, // NotePause\n};\n"
+        ) in changes[ms.ALL_PATH]
 
     def test_merged_notes_do_not_count_as_a_change(self, root):
         """A file written with touching notes of the same tone is kept as written."""
@@ -261,7 +267,7 @@ class TestApply:
         changes = ms.apply(source, model)
         assert {path("tune.json"), ms.ALL_PATH} == set(changes)
         assert ms.generate_file(140, [("NoteC4", 4), (ms.PAUSE, 4)]) == changes[path("tune.json")]
-        assert "tune_notes[] = {\n    {NoteC4, 4},\n    {NotePause, 4},\n    end_of_melody," in changes[ms.ALL_PATH]
+        assert "tune_notes[] = {\n    {0, 4}, // NoteC4\n    {1, 4}, // NotePause\n};" in changes[ms.ALL_PATH]
 
     def test_changed_tempo_rewrites_that_file_and_the_table(self, root):
         source = ms.load(root)
@@ -270,7 +276,7 @@ class TestApply:
         changes = ms.apply(source, model)
         assert {path("tune.json"), ms.ALL_PATH} == set(changes)
         assert {"bpm": 90, "notes": json.loads(FILES["tune.json"])["notes"]} == json.loads(changes[path("tune.json")])
-        assert "{tune_notes, BPM(90)}," in changes[ms.ALL_PATH]
+        assert "{tune_notes, tune_tones, 4, BPM(90), false}," in changes[ms.ALL_PATH]
 
     def test_rename_moves_the_file_and_keeps_it_as_written(self, root):
         source = ms.load(root)
@@ -281,7 +287,7 @@ class TestApply:
         assert changes[path("tune.json")] is None
         assert {"melodies": ["beep", "song"], "sounds": ["started"]} == json.loads(changes[ms.ORDER_PATH])
         assert "    beep,\n    song,\n    melody_count," in changes[ms.ENUMS_PATH]
-        assert "{song_notes, BPM(140)}" in changes[ms.ALL_PATH] and "tune" not in changes[ms.ALL_PATH]
+        assert "{song_notes, song_tones, 4, BPM(140), false}" in changes[ms.ALL_PATH] and "tune" not in changes[ms.ALL_PATH]
         assert 5 == len(changes)
 
     def test_new_melody_gets_a_file_and_is_listed(self, root):
@@ -293,7 +299,7 @@ class TestApply:
         names = {"melodies": ["beep", "tune", "alarm"], "sounds": ["started"]}
         assert ms.generate_order(names) == changes[ms.ORDER_PATH]
         assert ms.generate_enums(names) == changes[ms.ENUMS_PATH]
-        assert "{alarm_notes, BPM(90)}" in changes[ms.ALL_PATH]
+        assert "{alarm_notes, alarm_tones, 1, BPM(90), false}" in changes[ms.ALL_PATH]
         assert 4 == len(changes)
 
     def test_delete_removes_the_file_and_its_name(self, root):
@@ -339,14 +345,20 @@ class TestApply:
         assert FILES["beep.json"] == changes[path("tune.json")]
         assert FILES["tune.json"] == changes[path("beep.json")]
 
-    def test_long_notes_are_split(self, root):
+    def test_long_notes_are_split_in_the_code_only(self, root):
         source = ms.load(root)
         model = model_of(source)
-        # Fast enough that 255 beats stay within what the buzzer can wait for
-        melody(model, "beep").update(bpm=300, notes=[["NoteC8", 300], [ms.PAUSE, 1]])
+        melody(model, "beep")["notes"] = [["NoteC8", 301], [ms.PAUSE, 1]]
         changes = ms.apply(source, model)
-        assert '["NoteC8", 255],\n    ["NoteC8", 45],\n    ["NotePause", 1]\n' in changes[path("beep.json")]
-        assert "{NoteC8, 255},\n    {NoteC8, 45},\n    {NotePause, 1}," in changes[ms.ALL_PATH]
+        assert '["NoteC8", 301],\n    ["NotePause", 1]\n' in changes[path("beep.json")]
+        assert "    {0, 4}, // NoteC8\n" * 75 + "    {0, 1}, // NoteC8\n    {1, 1}, // NotePause\n" in changes[ms.ALL_PATH]
+
+    def test_a_melody_can_have_a_thousand_notes_with_pauses(self, root):
+        source = ms.load(root)
+        model = model_of(source)
+        melody(model, "beep")["notes"] = [["NoteC4", 1], [ms.PAUSE, 1], ["NoteD4", 1], [ms.PAUSE, 1]] * 500
+        ms.write(source, ms.apply(source, model))
+        assert 2000 == len(ms.load(root).by_name["beep"].notes)
 
     def test_diff_shows_new_and_deleted_files_before_the_generated_ones(self, root):
         source = ms.load(root)
@@ -388,6 +400,13 @@ class TestWrite:
         cpp = root / ms.CPP_PATH
         subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-fsyntax-only", str(cpp)], check=True)
 
+    @pytest.mark.skipif(not HAS_GXX, reason="g++ not available")
+    @pytest.mark.parametrize("space, fits", [(4096, True), (10, False)])
+    def test_generated_code_checks_that_the_notes_fit_in_their_space(self, root, space, fits):
+        cpp = root / ms.CPP_PATH
+        command = ["g++", "-std=c++17", "-fsyntax-only", "-DMELODIES_START=0", f"-DMELODIES_END={space}", str(cpp)]
+        assert (subprocess.run(command, capture_output=True).returncode == 0) == fits
+
 
 class TestValidation:
     @pytest.mark.parametrize(
@@ -400,6 +419,7 @@ class TestValidation:
             (dict(enum="_secret"), "starts with _"),
             (dict(enum="__order__"), "starts with _"),
             (dict(enum="tune_notes"), "clashes with the notes of tune"),
+            (dict(enum="tune_tones"), "clashes with the tones of tune"),
             (dict(enum="melody_count"), "already used for something else"),
             (dict(enum="MelodyType"), "already used for something else"),
             (dict(enum="melodies"), "already used for something else"),
@@ -410,7 +430,7 @@ class TestValidation:
             (dict(notes=[]), "needs a length"),
             (dict(notes=[["NoteX", 1]]), "invalid note"),
             (dict(notes=[["NoteC4", -1]]), "invalid note"),
-            (dict(notes=[["NoteC4", 1], ["NoteD4", 1]] * 128), "more than the buzzer can index"),
+            (dict(notes=[["NoteC4", 1], ["NoteD4", 1]] * (ms.MAX_STORED_NOTES // 2 + 1)), "more than fits in the flash"),
             (dict(source="nope"), "unknown source"),
             (dict(source="tune"), "More than one melody claims"),
             (dict(bpm=None), "tempo"),
@@ -419,7 +439,7 @@ class TestValidation:
             (dict(bpm=120.5), "tempo"),
             (dict(bpm=ms.MIN_BPM - 1), "tempo"),
             (dict(bpm=ms.MAX_BPM + 1), "tempo"),
-            (dict(bpm=10, notes=[["NoteC4", 30]]), "longer than the buzzer can wait"),
+            (dict(notes=[["NoteC4", 4 * ms.MAX_STORED_NOTES + 1]]), "more than fits in the flash"),
         ],
     )
     def test_rejects(self, root, change, message):
@@ -429,6 +449,13 @@ class TestValidation:
         with pytest.raises(ms.ValidationError) as error:
             ms.apply(source, model)
         assert any(message in e for e in error.value.errors), error.value.errors
+
+    def test_too_many_different_tones(self):
+        tones = {ms.PAUSE: 0} | {f"Note{i}": 100 + i for i in range(ms.MAX_TONES)}
+        notes = [[tone, 1] for tone in tones]
+        assert [] == ms.check_melody("song", 120, notes[:-1], tones)[0]
+        errors, _ = ms.check_melody("song", 120, notes, tones)
+        assert ["song: uses 65 different tones and chords with the pause, and a melody can have 64"] == errors
 
     def test_group_cannot_be_empty(self, root):
         source = ms.load(root)
@@ -446,6 +473,96 @@ class TestValidation:
             ms.apply(source, model)
 
 
+class TestChords:
+    def test_reads_a_chord_from_high_to_low(self, root):
+        """Also when the file lists it from low to high, which counts as no change."""
+        file = root / path("tune.json")
+        file.write_text(file.read_text().replace('["NoteD4", 2]', '[["NoteC4", "NoteE4"], 2]'))
+        source = ms.load(root)
+        assert ("NoteE4", "NoteC4") == source.by_name["tune"].notes[2][0]
+        assert ["NoteE4", "NoteC4"] == melody(model_of(source), "tune")["notes"][2][0]
+        # Only the code changes, which was made before the chord was there
+        assert [ms.ALL_PATH] == list(ms.apply(source, model_of(source)))
+
+    def test_file_has_a_chord_as_a_list_on_one_line(self):
+        text = ms.generate_file(90, [(("NoteE4", "NoteC4"), 3), ("NoteE4", 1)])
+        assert '    [["NoteE4", "NoteC4"], 3],\n    ["NoteE4", 1]\n' in text
+        assert [[["NoteE4", "NoteC4"], 3], ["NoteE4", 1]] == json.loads(text)["notes"]
+
+    def test_the_code_has_two_tones_at_each_position_with_chords(self):
+        notes = [(("NoteE4", "NoteC4"), 2), ("NoteE4", 1), (("NoteD4", "NoteC4"), 1), (("NoteE4", "NoteC4"), 1)]
+        text = ms.generate_all({"melodies": [("tune", 100, notes)], "sounds": []})
+        assert (
+            "MELODY_DATA const Tone tune_tones[] = {\n"
+            "    NoteE4, NoteC4,\n    NoteE4, NotePause,\n    NoteD4, NoteC4,\n};"
+        ) in text
+        assert (
+            "MELODY_DATA const StoredNote tune_notes[] = {\n"
+            "    {0, 2}, // NoteE4 + NoteC4\n    {1, 1}, // NoteE4\n"
+            "    {2, 1}, // NoteD4 + NoteC4\n    {0, 1}, // NoteE4 + NoteC4\n};"
+        ) in text
+        assert "    {tune_notes, tune_tones, 4, BPM(100), true},\n" in text
+
+    def test_one_tone_at_each_position_without_chords(self):
+        text = ms.generate_all({"melodies": [("tune", 100, [("NoteE4", 2)])], "sounds": []})
+        assert "MELODY_DATA const Tone tune_tones[] = {\n    NoteE4,\n};" in text
+        assert "    {tune_notes, tune_tones, 1, BPM(100), false},\n" in text
+
+    def test_chords_count_against_the_tones_of_a_melody(self):
+        tones = {ms.PAUSE: 0, "NoteC4": 262} | {f"Note{i}": 300 + i for i in range(ms.MAX_TONES - 1)}
+        chords = [[["NoteC4", f"Note{i}"], 1] for i in range(ms.MAX_TONES - 1)]
+        assert [] == ms.check_melody("song", 120, chords + [[ms.PAUSE, 1]], tones)[0]
+        errors, _ = ms.check_melody("song", 120, chords + [[ms.PAUSE, 1], ["NoteC4", 1]], tones)
+        assert ["song: uses 65 different tones and chords with the pause, and a melody can have 64"] == errors
+
+    @pytest.mark.skipif(not HAS_GXX, reason="g++ not available")
+    def test_code_with_chords_compiles(self, root):
+        source = ms.load(root)
+        model = model_of(source)
+        melody(model, "tune")["notes"] = [[["NoteC4", "NoteE4"], 2], ["NoteD4", 2]]
+        ms.write(source, ms.apply(source, model))
+        cpp = root / ms.CPP_PATH
+        subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-fsyntax-only", str(cpp)], check=True)
+
+    def test_a_changed_chord_rewrites_the_file(self, root):
+        source = ms.load(root)
+        model = model_of(source)
+        melody(model, "tune")["notes"] = [[["NoteC4", "NoteE4"], 2], [ms.PAUSE, 2]]
+        changes = ms.apply(source, model)
+        assert [[["NoteE4", "NoteC4"], 2], [ms.PAUSE, 2]] == json.loads(changes[path("tune.json")])["notes"]
+
+    def test_touching_chords_of_the_same_tones_are_merged(self, root):
+        source = ms.load(root)
+        model = model_of(source)
+        melody(model, "tune")["notes"] = [[["NoteC4", "NoteE4"], 2], [["NoteE4", "NoteC4"], 1]]
+        changes = ms.apply(source, model)
+        assert [[["NoteE4", "NoteC4"], 3]] == json.loads(changes[path("tune.json")])["notes"]
+
+    @pytest.mark.parametrize(
+        "tone",
+        [
+            ["NoteC4"],
+            ["NoteC4", "NoteD4", "NoteE4"],
+            ["NoteC4", "NoteC4"],
+            ["NoteC4", ms.PAUSE],
+            ["NoteC4", "NoteX"],
+            ["NoteC4", 1],
+            [["NoteC4"], "NoteD4"],
+            {"NoteC4": 1},
+        ],
+    )
+    def test_rejects(self, root, tone):
+        source = ms.load(root)
+        model = model_of(source)
+        melody(model, "tune")["notes"] = [[tone, 2]]
+        with pytest.raises(ms.ValidationError) as error:
+            ms.apply(source, model)
+        assert any("a list of 2 different tones (a chord)" in e for e in error.value.errors), error.value.errors
+
+    def test_the_editor_learns_how_many_tones_a_chord_can_have(self, root):
+        assert ms.MAX_CHORD_TONES == ms.to_json(ms.load(root))["maxChordTones"]
+
+
 DUMP = textwrap.dedent("""\
     #include <cstdio>
     #include "melody.h"
@@ -453,8 +570,14 @@ DUMP = textwrap.dedent("""\
     static void dump(Melody m)
     {
         printf("%u", (unsigned)m.beat_ms);
-        for (const Note *n = m.notes; !is_end_of_melody(n); n++)
-            printf(" %d:%u", (int)n->pitch, (unsigned)n->beats);
+        for (uint16_t i = 0; i < m.note_count; i++)
+        {
+            const Note note = read_note(m, i);
+            printf(" %d", (int)note.pitch);
+            if (note.chord_pitch != NotePause)
+                printf("+%d", (int)note.chord_pitch);
+            printf(":%u", (unsigned)note.beats);
+        }
         printf("\\n");
     }
 
@@ -488,7 +611,10 @@ class TestProject:
         expected = []
         for group in ms.GROUPS:
             for m in source.melodies[group.key]:
-                notes = " ".join(f"{source.tones[tone]}:{beats}" for tone, beats in ms.normalize(m.notes))
+                notes = " ".join(
+                    "+".join(str(source.tones[t]) for t in ms.tones_of(tone)) + f":{beats}"
+                    for tone, beats in ms.stored_notes(m.notes)
+                )
                 expected.append(f"{ms.beat_ms(m.bpm)} {notes}".rstrip())
         assert expected == output
 

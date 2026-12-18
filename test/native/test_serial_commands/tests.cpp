@@ -40,7 +40,7 @@ unsigned long millis()
     return t += 10;
 }
 bool tone_is_scheduled(void) { return false; }
-void schedule_tone(uint16_t, uint16_t, uint8_t) {}
+void schedule_tone(uint16_t, uint16_t, uint16_t, uint8_t) {}
 void cancel_scheduled_tone(void) {}
 
 void application_t::init()

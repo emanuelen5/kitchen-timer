@@ -23,7 +23,7 @@ uint16_t tone_count = 0;
 // doesn't move on to the next note
 bool a_tone_is_scheduled = false;
 bool tone_is_scheduled(void) { return a_tone_is_scheduled; }
-void schedule_tone(uint16_t, uint16_t frequency, uint8_t)
+void schedule_tone(uint16_t, uint16_t frequency, uint16_t, uint8_t)
 {
     a_tone_is_scheduled = true;
     if (frequency != NotePause)
@@ -379,7 +379,7 @@ static void ring_the_active_timer(void)
 
 static uint16_t start_cue_tone(void)
 {
-    return read_note(get_other_sound(timer_started).notes, 0).pitch;
+    return read_note(get_other_sound(timer_started), 0).pitch;
 }
 
 void test_double_press_runs_a_ringing_timer_again_with_the_start_cue(void)
@@ -687,7 +687,7 @@ void test_long_press_saves_the_ringing_melodies_and_leaves_the_picker(void)
 
 static uint16_t first_tone(MelodyType melody)
 {
-    return read_note(get_melody(melody).notes, 0).pitch;
+    return read_note(get_melody(melody), 0).pitch;
 }
 
 static uint16_t tone_when_ringing_at(uint16_t ms)

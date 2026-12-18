@@ -38,6 +38,10 @@ void matrix_set_pixel(uint8_t x, uint8_t y, bool is_on)
     matrix_buffer[device_index][row_index] = row_value;
 }
 
+// Updates a row in each half of the display. From row 0 and up, they go from
+// the middle of the display and outwards, so that the rows on both sides of the
+// middle change together. Otherwise something that moves looks broken in two
+// there until the last row is sent.
 static inline void matrix_update_all_for_row(uint8_t row)
 {
     max72xx_cmd_t cmds[MAX72XX_NUM_DEVICES];
@@ -45,8 +49,10 @@ static inline void matrix_update_all_for_row(uint8_t row)
     for (uint8_t device = 0; device < MAX72XX_NUM_DEVICES; device++)
     {
         const uint8_t spi_buffer_index = MAX72XX_NUM_DEVICES - 1 - device; // We send the last one first since they are shifted in
-        cmds[spi_buffer_index].reg = (max72xx_reg_t)(Max72XX_Digit0 + row);
-        cmds[spi_buffer_index].data = matrix_buffer[device][row];
+        const bool is_in_lower_half = device < MAX72XX_NUM_DEVICES / 2;
+        const uint8_t device_row = is_in_lower_half ? ROW_COUNT - 1 - row : row;
+        cmds[spi_buffer_index].reg = (max72xx_reg_t)(Max72XX_Digit0 + device_row);
+        cmds[spi_buffer_index].data = matrix_buffer[device][device_row];
     }
 
     max72xx_send_commands(cmds, MAX72XX_NUM_DEVICES);

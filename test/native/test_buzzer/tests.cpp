@@ -10,6 +10,10 @@ struct PlayedTone
     uint16_t at;
     uint16_t frequency;
     uint8_t volume;
+    uint16_t chord_frequency; // NotePause for no chord
+
+    PlayedTone(uint16_t at = 0, uint16_t frequency = 0, uint8_t volume = 0, uint16_t chord_frequency = NotePause)
+        : at(at), frequency(frequency), volume(volume), chord_frequency(chord_frequency) {}
 };
 
 static uint16_t now_ms;
@@ -20,9 +24,9 @@ static uint16_t cancel_count;
 
 uint16_t millis(void) { return now_ms; }
 bool tone_is_scheduled(void) { return scheduled; }
-void schedule_tone(uint16_t due_at, uint16_t frequency, uint8_t volume)
+void schedule_tone(uint16_t due_at, uint16_t frequency, uint16_t chord_frequency, uint8_t volume)
 {
-    scheduled_tone = {due_at, frequency, volume};
+    scheduled_tone = {due_at, frequency, volume, chord_frequency};
     scheduled = true;
 }
 void cancel_scheduled_tone(void)
@@ -37,7 +41,7 @@ static void tick(void)
     const bool tone_is_due = (int16_t)(now_ms - scheduled_tone.at) >= 0;
     if (tone_is_due && scheduled)
     {
-        played.push_back({now_ms, scheduled_tone.frequency, scheduled_tone.volume});
+        played.push_back({now_ms, scheduled_tone.frequency, scheduled_tone.volume, scheduled_tone.chord_frequency});
         scheduled = false;
     }
 }
@@ -60,26 +64,39 @@ static void assert_played(const std::vector<PlayedTone> &expected)
     {
         TEST_ASSERT_EQUAL_UINT16_MESSAGE(expected[i].at, played[i].at, "Start time");
         TEST_ASSERT_EQUAL_UINT16_MESSAGE(expected[i].frequency, played[i].frequency, "Frequency");
+        TEST_ASSERT_EQUAL_UINT16_MESSAGE(expected[i].chord_frequency, played[i].chord_frequency, "Chord frequency");
     }
 }
 
 // 150 quarter notes per minute make a sixteenth note (one Note::beats) 100 ms
 const uint16_t beat = 100;
 
-const Note three_notes_notes[] = {
-    {NoteC6, 1},
-    {NotePause, 2},
-    {NoteE6, 3},
-    end_of_melody,
+// Positions in these tones
+enum { pause, a5, c6, e6 };
+const Tone tones[] = {NotePause, NoteA5, NoteC6, NoteE6};
+
+const StoredNote three_notes_notes[] = {
+    {c6, 1},
+    {pause, 2},
+    {e6, 3},
 };
-const Melody three_notes = {three_notes_notes, BPM(150)};
+const Melody three_notes = {three_notes_notes, tones, 3, BPM(150), false};
 const uint16_t three_notes_ms = 6 * beat;
 
-const Note one_note_notes[] = {
-    {NoteA5, 1},
-    end_of_melody,
+const StoredNote one_note_notes[] = {
+    {a5, 1},
 };
-const Melody one_note = {one_note_notes, BPM(150)};
+const Melody one_note = {one_note_notes, tones, 1, BPM(150), false};
+
+// Two tones at each position: a chord, or a tone and the pause
+enum { no_chord, e6_c6, a5_alone };
+const Tone chord_tones[] = {NotePause, NotePause, NoteE6, NoteC6, NoteA5, NotePause};
+const StoredNote chords_notes[] = {
+    {e6_c6, 2},
+    {a5_alone, 1},
+    {no_chord, 1},
+};
+const Melody chords = {chords_notes, chord_tones, 3, BPM(150), true};
 
 const uint16_t start = 1000;
 // Started on the tick after start_melody(), then back to back
@@ -170,25 +187,49 @@ void test_repeats_continue_without_a_gap(void)
 
 void test_repeating_forever_keeps_the_rhythm(void)
 {
-    // A beep of 8 beats, then a pause of 8 beats, at the tempo in melody.cpp
+    // A beep of 8 beats, then a pause of 8 beats, at the tempo in melody.cpp.
+    // Each is stored as two of 4 beats.
     const uint16_t half_period = 8 * get_melody(beep).beat_ms;
     Buzzer buzzer;
     buzzer.start_melody(beep); // Repeats forever by default
     run_for(buzzer, 40 * half_period, 30);
 
     TEST_ASSERT_FALSE(buzzer.is_finished());
-    TEST_ASSERT_EQUAL(40, played.size());
+    TEST_ASSERT_EQUAL(80, played.size());
     for (uint16_t i = 0; i < played.size(); i++)
     {
-        TEST_ASSERT_EQUAL_UINT16(start + 1 + i * half_period, played[i].at);
-        TEST_ASSERT_EQUAL_UINT16(i % 2 == 0 ? NoteC8 : NotePause, played[i].frequency);
+        TEST_ASSERT_EQUAL_UINT16(start + 1 + i * half_period / 2, played[i].at);
+        TEST_ASSERT_EQUAL_UINT16(i / 2 % 2 == 0 ? NoteC8 : NotePause, played[i].frequency);
     }
+}
+
+void test_plays_a_melody_with_thousands_of_notes_and_repeats_it(void)
+{
+    const uint16_t count = 3000;
+    const Tone tones[] = {NoteC6, NoteD6, NoteE6, NoteF6, NoteG6}; // So that it doesn't repeat every 256 notes
+    std::vector<StoredNote> notes;
+    for (uint16_t i = 0; i < count; i++)
+        notes.push_back({(uint8_t)(i % 5), 1});
+    const Melody melody = {notes.data(), tones, count, 20, false};
+
+    Buzzer buzzer;
+    buzzer.start_melody(melody, 1);
+    run_for(buzzer, count * 20);
+    run_for(buzzer, count * 20 + 1);
+
+    TEST_ASSERT_EQUAL(2 * count + 1, played.size());
+    for (uint16_t i = 0; i < 2 * count; i++)
+    {
+        TEST_ASSERT_EQUAL_UINT16((uint16_t)(start + 1 + 20UL * i), played[i].at);
+        TEST_ASSERT_EQUAL_UINT16(tones[i % count % 5], played[i].frequency);
+    }
+    TEST_ASSERT_TRUE(buzzer.is_finished());
 }
 
 void test_the_tempo_sets_the_note_lengths(void)
 {
     // 60 quarter notes per minute make a sixteenth note 250 ms
-    const Melody slow = {three_notes_notes, BPM(60)};
+    const Melody slow = {three_notes_notes, tones, 3, BPM(60), false};
     Buzzer buzzer;
     buzzer.start_melody(slow, 0);
     run_for(buzzer, 6 * 250 + 100);
@@ -267,6 +308,20 @@ void test_volume_is_passed_on(void)
     TEST_ASSERT_EQUAL_UINT8(3, played[0].volume);
 }
 
+void test_a_chord_passes_on_its_other_tone(void)
+{
+    Buzzer buzzer;
+    buzzer.start_melody(chords, 0);
+    run_for(buzzer, 5 * beat);
+
+    assert_played({
+        {start + 1, NoteE6, 0, NoteC6},
+        {start + 1 + 2 * beat, NoteA5, 0, NotePause},
+        {start + 1 + 3 * beat, NotePause, 0, NotePause},
+        {start + 1 + 4 * beat, NotePause, 0, NotePause},
+    });
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -277,12 +332,14 @@ int main()
     RUN_TEST(test_finishes_when_the_last_note_ends);
     RUN_TEST(test_repeats_continue_without_a_gap);
     RUN_TEST(test_repeating_forever_keeps_the_rhythm);
+    RUN_TEST(test_plays_a_melody_with_thousands_of_notes_and_repeats_it);
     RUN_TEST(test_the_tempo_sets_the_note_lengths);
     RUN_TEST(test_bpm_gives_the_sixteenth_note_in_whole_milliseconds);
     RUN_TEST(test_stop_cancels_the_scheduled_tone);
     RUN_TEST(test_starting_a_melody_replaces_the_scheduled_tone);
     RUN_TEST(test_keeps_the_timing_when_millis_wraps_around);
     RUN_TEST(test_volume_is_passed_on);
+    RUN_TEST(test_a_chord_passes_on_its_other_tone);
 
     UNITY_END();
 

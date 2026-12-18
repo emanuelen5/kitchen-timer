@@ -30,6 +30,8 @@
   --note: #f5a524;
   --note-edge: #a8680a;
   --note-sel: #ffd27d;
+  --chord: #67b4ff;
+  --chord-sel: #a9d8ff;
   --note-ink: #2a1a02;
   --ghost: rgba(245, 165, 36, .28);
   --cursor: #6ea8fe;
@@ -303,6 +305,7 @@ dialog p { color: var(--muted); margin: 10px 0 0; }
       <label class="field" title="Snap notes to this many beats">Snap
         <select id="snap"><option>1</option><option>2</option><option>3</option><option>4</option><option>6</option><option>8</option></select>
       </label>
+      <button id="chords" aria-pressed="false" title="A note placed over notes of other tones plays together with them, as a chord (C). Off: it cuts them.">Chords</button>
       <label class="field" title="Beats between the bar lines of the grid. Only for the editor.">Bar
         <input type="number" id="barBeats" min="1" max="256" value="16">
       </label>
@@ -320,6 +323,14 @@ dialog p { color: var(--muted); margin: 10px 0 0; }
       </span>
       <label class="field" title="Volume of the preview">Vol
         <input type="range" id="volume" min="0" max="1" step="0.01" value="0.35">
+      </label>
+      <label class="field" title="Single note previews only the highest pitch of a chord. Choose a rate to preview arpeggios. The firmware switches every 20 ms.">Arp
+        <select id="arpMs">
+          <option value="0" selected>Single note</option>
+          <option value="2">2 ms</option><option value="3">3 ms</option><option value="4">4 ms</option>
+          <option value="8">8 ms</option><option value="12">12 ms</option><option value="16">16 ms</option>
+          <option value="20">20 ms</option><option value="25">25 ms</option><option value="33">33 ms</option>
+        </select>
       </label>
     </div>
 
@@ -354,7 +365,7 @@ dialog p { color: var(--muted); margin: 10px 0 0; }
     </div>
     <div class="hint" id="hint">
       <kbd>Click</kbd> add · <kbd>Drag</kbd> move · drag the right edge: resize · <kbd>Right-click</kbd> delete ·
-      drag empty space: select · <kbd>Space</kbd> play · the flag in the ruler sets the length · <kbd>?</kbd> more
+      drag empty space: select · <kbd>Space</kbd> play · the flag in the ruler sets the length · <kbd>C</kbd> chords · <kbd>?</kbd> more
     </div>
 
     <div class="drawer" id="drawer">
@@ -393,13 +404,18 @@ dialog p { color: var(--muted); margin: 10px 0 0; }
     <tr><td><kbd>1</kbd>–<kbd>5</kbd></td><td>Note length 1, 2, 4, 8 or 16 beats. With notes selected, it sets their length too; they stay where they are</td></tr>
     <tr><td><kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>5</kbd></td><td>Set the length of the selected notes and move the later notes along</td></tr>
     <tr><td>Note field</td><td>Any other length, for new notes and the selected ones</td></tr>
+    <tr><td><kbd>C</kbd>, Chords</td><td>On: a note placed over notes of other tones plays together with them, up to <span class="max-chord">2</span> at a time. Beyond that, it replaces the one nearest in pitch. Off: it cuts them</td></tr>
+    <tr><td>Arp</td><td>Blue spans show where pitches overlap. Single note previews only the highest pitch there. Choose 20 ms to preview the firmware arpeggio</td></tr>
     <tr><td>Tempo</td><td>Quarter notes per minute for this melody. A quarter note is 4 beats</td></tr>
     <tr><td>Scale</td><td>Make every note and pause longer (× factor) or shorter (÷ factor, when every note and pause can be divided by it). To change only the speed, change the tempo</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></td><td>Undo, redo</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Save the changed melody files</td></tr>
     <tr><td><kbd>Ctrl</kbd>+wheel</td><td>Zoom</td></tr>
   </table>
-  <p>Notes do not overlap: the buzzer plays one tone at a time, so a note placed over another cuts it.
+  <p>The buzzer plays one tone at a time, so a note placed over others cuts them, unless Chords is on.
+  Notes that overlap make a chord, which the buzzer plays as an arpeggio: it switches to
+  the next tone every 20 ms, from the highest down. The preview plays it that way too
+  (Arp tries other rates).
   Two touching notes of the same tone become one note, because the buzzer plays them as one.
   Melodies that you have not changed are kept exactly as written in their files, also when you
   only renamed them. Saving also writes the C++ code made from the files.</p>
@@ -446,6 +462,8 @@ const view = {
   cursor: 0,
   volume: 0.35,
   loop: false,
+  chords: false, // whether placed notes form chords with the notes they overlap
+  arpMs: 0,
 };
 
 // Length of one beat (a sixteenth note) in ms, rounded like BPM() in melody.h
@@ -455,16 +473,28 @@ function beatMs(bpm) {
 
 // A melody: {id, enum, source, bpm, notes: [{start, len, tone}], length}
 // enum is its name, and source the name it was loaded with (null if new).
-// notes are sorted by start and never overlap; tone is an index into tones.
+// notes are sorted by start, the higher first; tone is an index into tones.
+// Notes of the same tone never overlap, and at most maxChordTones() notes
+// sound at the same time: a chord.
+
+const byStart = (a, b) => a.start - b.start || b.tone - a.tone;
+
+// How many tones can sound together. 1 with an editor server from before chords.
+function maxChordTones() {
+  return project?.maxChordTones ?? 1;
+}
 
 function makeMelody(enumName, source, entries, bpm) {
   const notes = [];
   let t = 0;
-  for (const [name, beats] of entries) {
-    if (name !== PAUSE && beats > 0) notes.push({ start: t, len: beats, tone: toneIndex[name] });
+  for (const [tone, beats] of entries) {
+    // A chord has a list of tones
+    for (const name of Array.isArray(tone) ? tone : [tone]) {
+      if (name !== PAUSE && beats > 0) notes.push({ start: t, len: beats, tone: toneIndex[name] });
+    }
     t += beats;
   }
-  const m = { id: nextId++, enum: enumName, source, bpm, notes, length: t };
+  const m = { id: nextId++, enum: enumName, source, bpm, notes: notes.sort(byStart), length: t };
   mergeTouching(m);
   return m;
 }
@@ -472,45 +502,93 @@ function makeMelody(enumName, source, entries, bpm) {
 // The buzzer plays two touching notes of the same tone as one long note, so make them one
 function mergeTouching(m) {
   const out = [];
+  const lastOfTone = new Map();
   for (const n of m.notes) {
-    const prev = out[out.length - 1];
-    if (prev && prev.tone === n.tone && prev.start + prev.len === n.start) {
+    const prev = lastOfTone.get(n.tone);
+    if (prev && prev.start + prev.len === n.start) {
       prev.len += n.len;
       if (selection.delete(n)) selection.add(prev);
     } else {
       out.push(n);
+      lastOfTone.set(n.tone, n);
     }
   }
   m.notes = out;
 }
 
 function lastEnd(m) {
-  return m.notes.length ? m.notes[m.notes.length - 1].start + m.notes[m.notes.length - 1].len : 0;
+  return m.notes.reduce((end, n) => Math.max(end, n.start + n.len), 0);
 }
 
-// The notes as the melody file has them: [tone name, beats], pauses filling the gaps
+// The time from 0 to `until` (or to the end of the last note) cut wherever a
+// note starts or ends: [{start, end, notes}], with the notes that sound from
+// start to end, the higher first. In a pause there are none.
+function sweep(notes, until) {
+  const sorted = [...notes].sort(byStart);
+  const cuts = new Set([0, until]);
+  for (const n of sorted) {
+    cuts.add(n.start);
+    cuts.add(n.start + n.len);
+  }
+  const times = [...cuts].sort((a, b) => a - b);
+  const out = [];
+  let next = 0;
+  let sounding = [];
+  for (let i = 0; i + 1 < times.length; i++) {
+    const start = times[i];
+    sounding = sounding.filter((n) => n.start + n.len > start);
+    while (next < sorted.length && sorted[next].start === start) sounding.push(sorted[next++]);
+    sounding.sort((a, b) => b.tone - a.tone);
+    out.push({ start, end: times[i + 1], notes: [...sounding] });
+  }
+  return out;
+}
+
+function chordSpansFor(notes, length) {
+  const spans = new Map();
+  for (const slice of sweep(notes, length)) {
+    if (slice.notes.length < 2 || slice.notes[0].tone === slice.notes.at(-1).tone) continue;
+    for (const note of slice.notes) {
+      if (!spans.has(note)) spans.set(note, []);
+      spans.get(note).push(slice);
+    }
+  }
+  return spans;
+}
+
+function noteIsEditable(note, chordSpans) {
+  return chordSpans.has(note) === view.chords;
+}
+
+function selectableNotes() {
+  if (!current) return [];
+  const chordSpans = chordSpansFor(current.notes, current.length);
+  return current.notes.filter((note) => noteIsEditable(note, chordSpans));
+}
+
+function pruneSelection() {
+  if (!selection.size) return;
+  const eligible = new Set(selectableNotes());
+  for (const note of selection) if (!eligible.has(note)) selection.delete(note);
+}
+
+// The notes as the melody file has them: [tone name, beats], pauses filling the
+// gaps, and for a chord a list of tone names from the highest down
 function toEntries(m) {
   const out = [];
-  const push = (name, beats) => {
+  for (const s of sweep(m.notes, m.length)) {
+    const names = s.notes.map((n) => tones[n.tone].name);
+    const tone = names.length === 0 ? PAUSE : names.length === 1 ? names[0] : names;
     const prev = out[out.length - 1];
-    if (prev && prev[0] === name) prev[1] += beats;
-    else out.push([name, beats]);
-  };
-  let t = 0;
-  for (const n of m.notes) {
-    if (n.start > t) push(PAUSE, n.start - t);
-    push(tones[n.tone].name, n.len);
-    t = n.start + n.len;
+    if (prev && JSON.stringify(prev[0]) === JSON.stringify(tone)) prev[1] += s.end - s.start;
+    else out.push([tone, s.end - s.start]);
   }
-  if (m.length > t) push(PAUSE, m.length - t);
-  // Note::beats is a uint8_t
-  const split = [];
-  for (const [name, beats] of out) {
-    let left = beats;
-    while (left > project.maxBeats) { split.push([name, project.maxBeats]); left -= project.maxBeats; }
-    split.push([name, left]);
-  }
-  return split;
+  return out;
+}
+
+// How many the firmware stores the entries as: a byte each, with the long ones split into several
+function storedNoteCount(entries) {
+  return entries.reduce((count, [, beats]) => count + Math.ceil(beats / project.maxStoredBeats), 0);
 }
 
 function serializeModel() {
@@ -594,6 +672,10 @@ function loadProject(data, keepSelection) {
   $('bpm').min = data.minBpm;
   $('bpm').max = data.maxBpm;
   $('files').textContent = `${data.folder}/`;
+  $('chords').disabled = maxChordTones() < 2;
+  $('chords').title = $('chords').disabled ? 'Restart melody-editor.py to write chords' : chordsTitle;
+  setChords(view.chords);
+  for (const el of document.querySelectorAll('.max-chord')) el.textContent = maxChordTones();
   preview = { errors: [], diff: '', code: '', stale: false };
   const kept = keepSelection && allMelodies().find((m) => m.enum === keepSelection);
   current = null;
@@ -725,36 +807,88 @@ function redo() {
 
 // ---------------------------------------------------------------- note editing
 
-// Put notes into the current melody, cutting whatever they overlap
-function place(newNotes) {
-  let notes = current.notes.filter((n) => !newNotes.includes(n));
+// Put notes into the current melody. They cut the notes of their own tone that
+// they overlap, and without chords all the other notes they overlap too. With
+// chords, notes of other tones play together with them, as long as no more than
+// maxChordTones() sound at once. Beyond that, the notes that were there give
+// way, the one nearest in pitch to a placed note first.
+function place(newNotes, chords = view.chords) {
+  const placed = new Set(newNotes);
+  let notes = current.notes.filter((n) => !placed.has(n));
   for (const nn of newNotes) {
-    const s = nn.start;
-    const e = nn.start + nn.len;
-    const out = [];
-    for (const n of notes) {
-      const ns = n.start;
-      const ne = n.start + n.len;
-      if (ne <= s || ns >= e) {
-        out.push(n);
-      } else if (ns < s) {
-        n.len = s - ns;
-        out.push(n);
-        if (ne > e) out.push({ start: e, len: ne - e, tone: n.tone });
-      } else if (ne > e) {
-        n.start = e;
-        n.len = ne - e;
-        out.push(n);
-      }
-    }
-    notes = out;
+    notes = cutOut(notes, nn.start, nn.start + nn.len, (n) => !chords || n.tone === nn.tone);
   }
   notes.push(...newNotes);
-  notes.sort((a, b) => a.start - b.start);
-  current.notes = notes;
-  for (const n of selection) if (!notes.includes(n)) selection.delete(n);
+  if (chords) notes = limitChords(notes, placed);
+  current.notes = notes.sort(byStart);
+  for (const n of selection) if (!current.notes.includes(n)) selection.delete(n);
   current.length = Math.max(current.length, lastEnd(current));
   mergeTouching(current);
+}
+
+// The notes, with the time from s to e taken out of those that `which` picks
+function cutOut(notes, s, e, which) {
+  const out = [];
+  for (const n of notes) {
+    const ns = n.start;
+    const ne = n.start + n.len;
+    if (ne <= s || ns >= e || !which(n)) {
+      out.push(n);
+    } else if (ns < s) {
+      n.len = s - ns;
+      out.push(n);
+      if (ne > e) out.push({ start: e, len: ne - e, tone: n.tone });
+    } else if (ne > e) {
+      n.start = e;
+      n.len = ne - e;
+      out.push(n);
+    }
+  }
+  return out;
+}
+
+// Where more than maxChordTones() notes would sound at once, take that time out
+// of the notes that are not `placed`, the one nearest in pitch to a placed note
+// first. If the placed notes alone are too many, the later ones give way.
+function limitChords(notes, placed) {
+  const most = maxChordTones();
+  const away = new Map(); // note -> [[start, end]] to take out of it, in order
+  for (const s of sweep(notes, 0)) {
+    if (s.notes.length <= most) continue;
+    const mine = s.notes.filter((n) => placed.has(n)).sort(byStart);
+    const distance = (n) => Math.min(...mine.map((p) => Math.abs(p.tone - n.tone)));
+    const others = s.notes.filter((n) => !placed.has(n)).sort((a, b) => distance(b) - distance(a) || b.tone - a.tone);
+    for (const n of [...mine, ...others].slice(most)) {
+      if (!away.has(n)) away.set(n, []);
+      away.get(n).push([s.start, s.end]);
+    }
+  }
+  if (!away.size) return notes;
+  const out = [];
+  for (const n of notes) {
+    const gaps = away.get(n);
+    if (!gaps) {
+      out.push(n);
+      continue;
+    }
+    const pieces = [];
+    let t = n.start;
+    for (const [a, b] of gaps) {
+      if (a > t) pieces.push([t, a]);
+      t = Math.max(t, b);
+    }
+    if (n.start + n.len > t) pieces.push([t, n.start + n.len]);
+    pieces.forEach(([a, b], i) => {
+      if (i > 0) {
+        out.push({ start: a, len: b - a, tone: n.tone });
+        return;
+      }
+      n.start = a;
+      n.len = b - a;
+      out.push(n);
+    });
+  }
+  return out;
 }
 
 function deleteNotes(list) {
@@ -770,7 +904,11 @@ function transpose(steps) {
   const sel = selectedSorted();
   if (!sel.length) return;
   if (sel.some((n) => n.tone + steps < 0 || n.tone + steps >= tones.length)) return;
-  commit(() => sel.forEach((n) => { n.tone += steps; }));
+  commit(() => {
+    sel.forEach((n) => { n.tone += steps; });
+    // Onto the other tone of a chord, it takes that note's place
+    place(sel, true);
+  });
   beep(sel[0].tone);
 }
 
@@ -785,24 +923,27 @@ function shiftSelection(beats) {
 
 // Without ripple the notes stay where they are: a longer note cuts the notes it
 // runs into, but stops at the next selected note. With ripple the later notes
-// move along, as when changing the beats of an entry in the array.
+// move along, as when changing the beats of an entry in the array: each set of
+// selected notes that start together adds or removes time at its end, like
+// + Space and − Space do.
 function setSelectedLength(len, ripple) {
   const sel = selectedSorted();
   if (!sel.length) return;
   commit(() => {
     if (ripple) {
-      let shift = 0;
-      for (const n of current.notes) {
-        n.start += shift;
-        if (selection.has(n)) {
-          shift += len - n.len;
-          n.len = len;
-        }
+      const ends = new Map(); // start -> end of the longest selected note that starts there
+      for (const n of sel) ends.set(n.start, Math.max(ends.get(n.start) ?? 0, n.start + n.len));
+      // The last first, so that the earlier ones stay where they are
+      for (const [start, end] of [...ends].sort((a, b) => b[0] - a[0])) {
+        if (start + len > end) insertTime(end, start + len - end);
+        else if (start + len < end) removeTime(start + len, end - start - len);
       }
-      current.length = Math.max(1, lastEnd(current), current.length + shift);
+      const kept = sel.filter((n) => current.notes.includes(n));
+      kept.forEach((n) => { n.len = len; });
+      place(kept);
     } else {
-      sel.forEach((n, i) => {
-        const next = sel[i + 1];
+      sel.forEach((n) => {
+        const next = sel.find((other) => other.start > n.start);
         n.len = next ? Math.min(len, next.start - n.start) : len;
       });
       place(sel);
@@ -868,44 +1009,48 @@ function duplicateSelection() {
   pasteAt(end);
 }
 
+// Time at `at`: the notes that start there or later move later by `beats`
+function insertTime(at, beats) {
+  for (const n of current.notes) if (n.start >= at) n.start += beats;
+  current.length += beats;
+}
+
 function insertSpace(beats) {
   if (!current) return;
-  const at = view.cursor;
-  commit(() => {
-    for (const n of current.notes) if (n.start >= at) n.start += beats;
-    current.length += beats;
-  });
+  commit(() => insertTime(view.cursor, beats));
+}
+
+// Take the time from `a` to `a + beats` out of the melody
+function removeTime(a, beats) {
+  const b = a + beats;
+  const out = [];
+  for (const n of current.notes) {
+    const ns = n.start;
+    const ne = n.start + n.len;
+    if (ne <= a) {
+      out.push(n);
+    } else if (ns >= b) {
+      n.start -= beats;
+      out.push(n);
+    } else {
+      // Overlaps the removed range: keep what lies outside it
+      const len = Math.max(0, a - ns) + Math.max(0, ne - b);
+      if (len > 0) {
+        n.start = Math.min(ns, a);
+        n.len = len;
+        out.push(n);
+      } else {
+        selection.delete(n);
+      }
+    }
+  }
+  current.notes = out.sort(byStart);
+  current.length = Math.max(1, lastEnd(current), current.length - beats);
 }
 
 function removeSpace(beats) {
   if (!current) return;
-  const a = view.cursor;
-  const b = a + beats;
-  commit(() => {
-    const out = [];
-    for (const n of current.notes) {
-      const ns = n.start;
-      const ne = n.start + n.len;
-      if (ne <= a) {
-        out.push(n);
-      } else if (ns >= b) {
-        n.start -= beats;
-        out.push(n);
-      } else {
-        // Overlaps the removed range: keep what lies outside it
-        const len = Math.max(0, a - ns) + Math.max(0, ne - b);
-        if (len > 0) {
-          n.start = Math.min(ns, a);
-          n.len = len;
-          out.push(n);
-        } else {
-          selection.delete(n);
-        }
-      }
-    }
-    current.notes = out;
-    current.length = Math.max(1, lastEnd(current), current.length - beats);
-  });
+  commit(() => removeTime(view.cursor, beats));
 }
 
 // ---------------------------------------------------------------- melodies
@@ -1027,6 +1172,7 @@ function localProblems() {
 // ---------------------------------------------------------------- rendering: panels
 
 function changed() {
+  pruneSelection();
   updateHash();
   renderSidebar();
   renderProps();
@@ -1101,13 +1247,13 @@ function renderProps() {
     ? 'Cannot be made faster: the notes and pauses have no common factor to divide by'
     : `Make every note and pause shorter by the factor: faster. Possible factors: ${divisors.join(', ')}`;
 
-  const entries = toEntries(current).length;
-  const over = entries > project.maxEntries;
+  const stored = storedNoteCount(toEntries(current));
+  const over = stored > project.maxStoredNotes;
   $('stats').innerHTML = `${current.length} beats · ${formatSeconds(current, current.length)} · <span></span>`;
   const count = $('stats').querySelector('span');
-  count.textContent = `${entries} / ${project.maxEntries} entries`;
+  count.textContent = `${stored} / ${project.maxStoredNotes} bytes`;
   count.className = over ? 'over' : '';
-  count.title = 'Notes and pauses in the array. The buzzer indexes them with a uint8_t.';
+  count.title = `What the notes take of the flash: a byte for each note and pause, or for every ${project.maxStoredBeats} beats of the longer ones. Building the firmware tells if they fit.`;
 
   const refs = references(current);
   const original = current.source ? savedBySource[current.source]?.enum : null;
@@ -1212,7 +1358,7 @@ let playhead = null; // beat, while playing
 function readTheme() {
   const style = getComputedStyle(document.documentElement);
   const names = ['roll-bg', 'roll-black', 'grid-beat', 'grid-quarter', 'grid-bar', 'grid-octave', 'outside', 'note',
-    'note-edge', 'note-sel', 'note-ink', 'ghost', 'cursor', 'playhead', 'band', 'band-edge', 'key-white', 'key-black',
+    'note-edge', 'note-sel', 'note-ink', 'chord', 'chord-sel', 'ghost', 'cursor', 'playhead', 'band', 'band-edge', 'key-white', 'key-black',
     'key-line', 'key-ink', 'key-hot', 'ruler', 'ruler-ink', 'border', 'muted', 'accent'];
   theme = Object.fromEntries(names.map((n) => [n.replace(/-(\w)/g, (_, c) => c.toUpperCase()), style.getPropertyValue(`--${n}`).trim()]));
 }
@@ -1256,7 +1402,7 @@ function shown(n) {
   return n;
 }
 
-function hitNote(x, y) {
+function hitNote(x, y, includeDimmed = false) {
   if (!current || x < KEY_W || y < RULER_H) return null;
   const tone = yToTone(y);
   for (let i = current.notes.length - 1; i >= 0; i--) {
@@ -1264,7 +1410,11 @@ function hitNote(x, y) {
     if (n.tone !== tone) continue;
     const x0 = beatToX(n.start);
     const x1 = beatToX(n.start + n.len);
-    if (x >= x0 && x <= x1) return { note: n, edge: x >= x1 - Math.min(6, (x1 - x0) / 3) };
+    if (x >= x0 && x <= x1) {
+      const dimmed = !noteIsEditable(n, chordSpansFor(current.notes, current.length));
+      if (dimmed && !includeDimmed) return null;
+      return { note: n, dimmed, edge: x >= x1 - Math.min(6, (x1 - x0) / 3) };
+    }
   }
   return null;
 }
@@ -1339,7 +1489,7 @@ function draw() {
   ctx.clip();
 
   // Ghost of the note that a click would add
-  if (!drag && hover && hover.x >= KEY_W && hover.y >= RULER_H && !hitNote(hover.x, hover.y)) {
+  if (!drag && hover && hover.x >= KEY_W && hover.y >= RULER_H && !hitNote(hover.x, hover.y, true)) {
     const start = snapFloor(xToBeat(hover.x));
     const tone = yToTone(hover.y);
     ctx.fillStyle = theme.ghost;
@@ -1349,17 +1499,28 @@ function draw() {
 
   // Notes, the selected ones on top
   const order = [...current.notes.filter((n) => !selection.has(n)), ...current.notes.filter((n) => selection.has(n))];
-  for (const n of order) {
-    const s = shown(n);
+  const displayed = order.map(shown);
+  const chordSpans = chordSpansFor(displayed, current.length);
+  for (const [index, s] of displayed.entries()) {
     const x = beatToX(s.start);
     const w = s.len * view.pxPerBeat;
     if (x > W || x + w < KEY_W) continue;
     const y = toneToY(s.tone);
     if (y > H || y + ROW_H < RULER_H) continue;
-    const selected = selection.has(n);
+    ctx.globalAlpha = noteIsEditable(s, chordSpans) ? 1 : 0.35;
+    const selected = selection.has(order[index]);
     ctx.fillStyle = selected ? theme.noteSel : theme.note;
     roundRect(x + 0.5, y + 1.5, Math.max(2, w - 1), ROW_H - 3, 3);
     ctx.fill();
+    if (chordSpans.has(s)) {
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = selected ? theme.chordSel : theme.chord;
+      for (const {start, end} of chordSpans.get(s)) {
+        ctx.fillRect(beatToX(start), y, (end - start) * view.pxPerBeat, ROW_H);
+      }
+      ctx.restore();
+    }
     ctx.strokeStyle = selected ? theme.cursor : theme.noteEdge;
     ctx.stroke();
     if (w >= 26) {
@@ -1367,6 +1528,7 @@ function draw() {
       ctx.fillText(tones[s.tone].label, x + 4, y + ROW_H / 2 + 0.5, w - 6);
     }
   }
+  ctx.globalAlpha = 1;
 
   // Selection rectangle
   if (drag?.type === 'band') {
@@ -1545,7 +1707,7 @@ function updateCursorStyle(x, y) {
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 canvas.addEventListener('pointerdown', (e) => {
-  if (!current) return;
+  if (!current || !document.hasFocus()) return;
   const { x, y } = local(e);
   hover = { x, y };
   canvas.setPointerCapture(e.pointerId);
@@ -1568,7 +1730,8 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
 
-  const hit = hitNote(x, y);
+  const target = hitNote(x, y, true);
+  const hit = target?.dimmed ? null : target;
   if (e.button === 2) {
     if (hit) commit(() => deleteNotes([hit.note]));
     return;
@@ -1596,6 +1759,7 @@ canvas.addEventListener('pointerdown', (e) => {
   } else {
     drag = {
       type: 'pending', x0: x, y0: y, beat0: xToBeat(x), y0World: y + roll.scrollTop,
+      blocked: target?.dimmed,
       base: e.shiftKey ? new Set(selection) : new Set(),
     };
   }
@@ -1639,6 +1803,7 @@ function dragTo(x, y) {
     }
     case 'move': {
       const sel = selectedSorted();
+      if (!sel.length) break;
       const minStart = sel[0].start;
       const minTone = Math.min(...sel.map((n) => n.tone));
       const maxTone = Math.max(...sel.map((n) => n.tone));
@@ -1665,9 +1830,10 @@ function dragTo(x, y) {
       const tHigh = yToTone(Math.min(y0, y));
       const tLow = yToTone(Math.max(y0, y));
       selection = new Set(drag.base);
-      for (const n of current.notes) {
+      for (const n of selectableNotes()) {
         if (n.start < b1 && n.start + n.len > b0 && n.tone >= tLow && n.tone <= tHigh) selection.add(n);
       }
+      pruneSelection();
       break;
     }
   }
@@ -1727,10 +1893,11 @@ function endDrag(e, apply) {
   }
   switch (d.type) {
     case 'pending': {
+      if (d.blocked) break;
       const tone = yToTone(d.y0);
       const note = { start: snapFloor(d.beat0), len: view.drawLen, tone };
       commit(() => {
-        selection = new Set([note]); // before place(), which may merge the note into another
+        selection.clear();
         place([note]);
       });
       beep(tone);
@@ -1850,6 +2017,108 @@ function beatSeconds(m) {
   return beatMs(m.bpm) / 1000;
 }
 
+// The buzzer while a melody plays: one square wave for as long as it sounds,
+// which changes its pitch the way the firmware has Timer1 do it (see
+// set_tone_top_and_duty() in toneAC.h): the new pitch starts when the period
+// that is playing ends. A chord is an arpeggio: every view.arpMs ms the buzzer
+// moves on to the next tone, from the highest down, starting over with each
+// new note. A switch is skipped while the previous one has not started yet, so
+// that a tone with a period longer than that still plays whole periods.
+const FADE = 0.003; // s, against clicks where the sound starts and stops
+
+function newBuzzer() {
+  // phase: whole periods played at `since`, from where on it plays freq
+  return { osc: null, gain: null, startedAt: 0, since: 0, phase: 0, freq: 0, pending: null };
+}
+
+// When the period that plays at `time` ends
+function periodEnd(b, time) {
+  const phase = Math.floor(b.phase + b.freq * (time - b.since) + 1e-9) + 1;
+  return { time: b.since + (phase - b.phase) / b.freq, phase };
+}
+
+// Take in the pitch change that has started by `time`, if any
+function settle(b, time) {
+  if (b.pending && b.pending.time <= time) {
+    b.since = b.pending.time;
+    b.phase = b.pending.phase;
+    b.freq = b.pending.freq;
+    b.pending = null;
+  }
+}
+
+// Start sounding `freq` at `time`, or change to it when the period ends
+function buzzerTone(p, time, freq) {
+  const b = p.buzzer;
+  settle(b, time);
+  if (!b.osc) {
+    const { context, master } = audio;
+    const osc = context.createOscillator();
+    osc.type = 'square';
+    // Not setValueAtTime(): then Chrome starts the wave up to a third of a period off
+    osc.frequency.value = freq;
+    const gain = context.createGain();
+    gain.gain.setValueAtTime(0, time);
+    gain.gain.linearRampToValueAtTime(1, time + FADE);
+    osc.connect(gain).connect(master);
+    osc.start(time);
+    osc.addEventListener('ended', () => { osc.done = true; });
+    p.oscs.push(osc);
+    Object.assign(b, { osc, gain, startedAt: time, since: time, phase: 0, freq, pending: null });
+    return;
+  }
+  const param = b.osc.frequency;
+  if (b.pending) {
+    // Written again before the change started: the last value counts
+    param.cancelScheduledValues(b.pending.time);
+    param.setValueAtTime(freq, b.pending.time);
+    b.pending.freq = freq;
+    return;
+  }
+  if (freq === b.freq) return;
+  b.pending = { ...periodEnd(b, time), freq };
+  param.setValueAtTime(freq, b.pending.time);
+}
+
+function buzzerSilence(p, time) {
+  const b = p.buzzer;
+  if (!b.osc) return;
+  const fadeFrom = Math.max(b.startedAt + FADE, time - FADE);
+  b.gain.gain.setValueAtTime(1, fadeFrom);
+  b.gain.gain.linearRampToValueAtTime(0, Math.max(time, fadeFrom + 0.001));
+  b.osc.stop(Math.max(time, fadeFrom + 0.001) + 0.01);
+  p.buzzer = newBuzzer();
+}
+
+// The switches of the arpeggio that come before `time`
+function arpeggioUntil(p, time) {
+  const a = p.arp;
+  if (!a || !view.arpMs) return;
+  for (;;) {
+    const at = a.start + a.step * view.arpMs / 1000;
+    if (at >= time - 1e-9) return;
+    settle(p.buzzer, at);
+    if (!p.buzzer.pending) {
+      a.index = (a.index + 1) % a.freqs.length;
+      buzzerTone(p, at, a.freqs[a.index]);
+    }
+    a.step++;
+  }
+}
+
+// What plays from `time` on: the notes of a slice of the melody (see sweep())
+function startSlice(p, time, notes) {
+  arpeggioUntil(p, time);
+  p.arp = null;
+  if (!notes.length) {
+    buzzerSilence(p, time);
+    return;
+  }
+  const freqs = notes.map((n) => tones[n.tone].freq);
+  buzzerTone(p, time, freqs[0]);
+  if (view.arpMs && freqs.length > 1) p.arp = { freqs, index: 0, start: time, step: 1 };
+}
+
 function startPlay() {
   if (!current || current.length <= 0) return;
   ensureAudio();
@@ -1858,13 +2127,10 @@ function startPlay() {
   const from = view.cursor >= m.length ? 0 : view.cursor;
   const time = audio.context.currentTime + 0.06;
   const beat = beatSeconds(m);
-  playing = { melody: m, beat, pass: { time, from }, passes: [{ time, from }], scheduled: from, end: null, oscs: [] };
-  // A note that started before the cursor plays its rest
-  for (const n of m.notes) {
-    if (n.start < from && n.start + n.len > from) {
-      playing.oscs.push(scheduleTone(tones[n.tone].freq, time, (n.start + n.len - from) * beat));
-    }
-  }
+  playing = {
+    melody: m, beat, pass: { time, from }, passes: [{ time, from }], scheduled: from, end: null,
+    oscs: [], buzzer: newBuzzer(), arp: null,
+  };
   schedule();
   playing.timer = setInterval(schedule, 25);
   $('play').textContent = '■ Stop';
@@ -1880,18 +2146,23 @@ function schedule() {
     const length = p.melody.length;
     const horizonBeat = p.pass.from + (horizon - p.pass.time) / p.beat;
     const until = Math.min(horizonBeat, length);
-    for (const n of p.melody.notes) {
-      if (n.start >= p.scheduled && n.start < until) {
-        const start = p.pass.time + (n.start - p.pass.from) * p.beat;
-        const len = Math.min(n.start + n.len, length) - n.start;
-        p.oscs.push(scheduleTone(tones[n.tone].freq, start, len * p.beat));
-      }
+    const timeOf = (beat) => p.pass.time + (beat - p.pass.from) * p.beat;
+    for (const s of sweep(p.melody.notes, length)) {
+      // Playing from inside a slice starts it at the cursor
+      const start = Math.max(s.start, p.pass.from);
+      if (start < s.end && start >= p.scheduled && start < until) startSlice(p, timeOf(start), s.notes);
     }
     p.scheduled = Math.max(p.scheduled, until);
-    if (horizonBeat < length) break;
+    if (horizonBeat < length) {
+      arpeggioUntil(p, horizon);
+      break;
+    }
     // Not in the past, in case the melody was shortened while it played
-    const passEnd = Math.max(now, p.pass.time + (length - p.pass.from) * p.beat);
+    const passEnd = Math.max(now, timeOf(length));
+    arpeggioUntil(p, passEnd);
     if (!view.loop || length <= 0) {
+      p.arp = null;
+      buzzerSilence(p, passEnd);
       p.end = passEnd;
       break;
     }
@@ -1967,6 +2238,19 @@ $('play').addEventListener('click', togglePlay);
 $('loop').addEventListener('click', () => {
   view.loop = !view.loop;
   $('loop').setAttribute('aria-pressed', view.loop);
+});
+const chordsTitle = $('chords').title;
+function setChords(on) {
+  view.chords = on && maxChordTones() > 1;
+  $('chords').setAttribute('aria-pressed', view.chords);
+  pruneSelection();
+  requestDraw();
+}
+$('chords').addEventListener('click', () => setChords(!view.chords));
+$('arpMs').addEventListener('change', (e) => {
+  stopPlay();
+  view.arpMs = Number(e.target.value);
+  e.target.blur();
 });
 $('insertSpace').addEventListener('click', () => insertSpace(view.drawLen));
 $('removeSpace').addEventListener('click', () => removeSpace(view.drawLen));
@@ -2082,7 +2366,7 @@ document.addEventListener('keydown', (e) => {
   } else if (mod && key === 'y') {
     redo();
   } else if (mod && key === 'a') {
-    selection = new Set(current.notes);
+    selection = new Set(selectableNotes());
     requestDraw();
   } else if (mod && key === 'c') {
     copySelection();
@@ -2120,6 +2404,8 @@ document.addEventListener('keydown', (e) => {
     if (selection.size) setSelectedLength(len, e.shiftKey);
   } else if (key === '?') {
     $('helpDialog').showModal();
+  } else if (key === 'c') {
+    setChords(!view.chords);
   } else {
     handled = false;
   }

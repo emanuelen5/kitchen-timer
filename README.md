@@ -117,6 +117,7 @@ pio run -e application
 ```
 
 Then use the programmer to upload the firmware to the device.
+With `--only-changed` it only writes the pages that differ from the last upload, which it saves in `.last-firmware.hex`.
 
 ### Melodies
 
@@ -130,6 +131,9 @@ python3 ./scripts/melody-editor.py
 ![The melody editor with fur_elise open in the piano roll, and its JSON file below](./docs/melody-editor.png)
 
 It only needs Python to run.
+
+The notes of the melodies have the end of the flash to themselves, from `custom_melodies_start` in `platformio.ini`, so that changing a melody doesn't move the code.
+If they outgrow it, or the code grows into it, the build fails: then move `custom_melodies_start`.
 
 ## Background
 
