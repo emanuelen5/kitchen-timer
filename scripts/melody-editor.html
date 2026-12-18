@@ -1707,7 +1707,7 @@ function updateCursorStyle(x, y) {
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 canvas.addEventListener('pointerdown', (e) => {
-  if (!current) return;
+  if (!current || !document.hasFocus()) return;
   const { x, y } = local(e);
   hover = { x, y };
   canvas.setPointerCapture(e.pointerId);
