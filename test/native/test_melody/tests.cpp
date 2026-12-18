@@ -49,7 +49,7 @@ void test_reads_stored_notes(void)
     for (uint8_t i = 0; i < 64; i++)
         tones[i] = (Tone)(1000 + i);
     const StoredNote notes[] = {{0, 1}, {1, 4}, {63, 1}, {63, 4}};
-    const Melody melody = {notes, tones, 4, BPM(150)};
+    const Melody melody = {notes, tones, 4, BPM(150), false};
 
     TEST_ASSERT_EQUAL(1000, read_note(melody, 0).pitch);
     TEST_ASSERT_EQUAL(1, read_note(melody, 0).beats);
@@ -59,6 +59,28 @@ void test_reads_stored_notes(void)
     TEST_ASSERT_EQUAL(1, read_note(melody, 2).beats);
     TEST_ASSERT_EQUAL(1063, read_note(melody, 3).pitch);
     TEST_ASSERT_EQUAL(4, read_note(melody, 3).beats);
+    TEST_ASSERT_EQUAL(NotePause, read_note(melody, 3).chord_pitch);
+}
+
+void test_reads_chords(void)
+{
+    // Two at each position: a chord, or a tone and the pause
+    Tone tones[2 * 64];
+    for (uint8_t i = 0; i < 2 * 64; i++)
+        tones[i] = (Tone)(1000 + i);
+    tones[3] = NotePause;
+    const StoredNote notes[] = {{0, 2}, {1, 3}, {63, 4}};
+    const Melody melody = {notes, tones, 3, BPM(150), true};
+
+    TEST_ASSERT_EQUAL(1000, read_note(melody, 0).pitch);
+    TEST_ASSERT_EQUAL(1001, read_note(melody, 0).chord_pitch);
+    TEST_ASSERT_EQUAL(2, read_note(melody, 0).beats);
+    TEST_ASSERT_EQUAL(1002, read_note(melody, 1).pitch);
+    TEST_ASSERT_EQUAL(NotePause, read_note(melody, 1).chord_pitch);
+    TEST_ASSERT_EQUAL(3, read_note(melody, 1).beats);
+    TEST_ASSERT_EQUAL(1126, read_note(melody, 2).pitch);
+    TEST_ASSERT_EQUAL(1127, read_note(melody, 2).chord_pitch);
+    TEST_ASSERT_EQUAL(4, read_note(melody, 2).beats);
 }
 
 int main()
@@ -70,6 +92,7 @@ int main()
     RUN_TEST(test_picks_any_of_all_melodies);
     RUN_TEST(test_picks_the_first_melody_from_an_empty_set);
     RUN_TEST(test_reads_stored_notes);
+    RUN_TEST(test_reads_chords);
 
     UNITY_END();
 }

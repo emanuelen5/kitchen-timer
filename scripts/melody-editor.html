@@ -322,7 +322,7 @@ dialog p { color: var(--muted); margin: 10px 0 0; }
       <label class="field" title="Volume of the preview">Vol
         <input type="range" id="volume" min="0" max="1" step="0.01" value="0.35">
       </label>
-      <label class="field" title="Arpeggio: how often the buzzer switches between the tones of a chord, in the preview. Below about 10 ms each tone lasts only a few periods, and the chord sounds like another, lower note.">Arp
+      <label class="field" title="Arpeggio: how often the buzzer switches between the tones of a chord, in the preview. The firmware switches every 20 ms. Below about 10 ms each tone lasts only a few periods, and the chord sounds like another, lower note.">Arp
         <select id="arpMs">
           <option>2</option><option>3</option><option>4</option><option>8</option><option>12</option>
           <option>16</option><option selected>20</option><option>25</option><option>33</option>
@@ -401,7 +401,7 @@ dialog p { color: var(--muted); margin: 10px 0 0; }
     <tr><td><kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>5</kbd></td><td>Set the length of the selected notes and move the later notes along</td></tr>
     <tr><td>Note field</td><td>Any other length, for new notes and the selected ones</td></tr>
     <tr><td><kbd>C</kbd>, Chords</td><td>On: a note placed over notes of other tones plays together with them, up to <span class="max-chord">2</span> at a time. Beyond that, it replaces the one nearest in pitch. Off: it cuts them</td></tr>
-    <tr><td>Arp</td><td>How often the preview switches between the tones of a chord (an arpeggio). Below about 10 ms each tone lasts only a few periods, and the chord sounds like another, lower note</td></tr>
+    <tr><td>Arp</td><td>How often the preview switches between the tones of a chord (an arpeggio). The firmware switches every 20 ms. Below about 10 ms each tone lasts only a few periods, and the chord sounds like another, lower note</td></tr>
     <tr><td>Tempo</td><td>Quarter notes per minute for this melody. A quarter note is 4 beats</td></tr>
     <tr><td>Scale</td><td>Make every note and pause longer (× factor) or shorter (÷ factor, when every note and pause can be divided by it). To change only the speed, change the tempo</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></td><td>Undo, redo</td></tr>
@@ -409,9 +409,9 @@ dialog p { color: var(--muted); margin: 10px 0 0; }
     <tr><td><kbd>Ctrl</kbd>+wheel</td><td>Zoom</td></tr>
   </table>
   <p>The buzzer plays one tone at a time, so a note placed over others cuts them, unless Chords is on.
-  Notes that overlap make a chord, which the buzzer is to play as an arpeggio: it switches to
-  the next tone every 20 ms or so (Arp), from the highest down. The preview plays it that way;
-  until the firmware does, it plays only the highest tone.
+  Notes that overlap make a chord, which the buzzer plays as an arpeggio: it switches to
+  the next tone every 20 ms, from the highest down. The preview plays it that way too
+  (Arp tries other rates).
   Two touching notes of the same tone become one note, because the buzzer plays them as one.
   Melodies that you have not changed are kept exactly as written in their files, also when you
   only renamed them. Saving also writes the C++ code made from the files.</p>
@@ -459,7 +459,7 @@ const view = {
   volume: 0.35,
   loop: false,
   chords: false, // whether placed notes form chords with the notes they overlap
-  arpMs: 20, // how often the buzzer switches between the tones of a chord
+  arpMs: 20, // how often the buzzer switches between the tones of a chord: ARPEGGIO_MS in scheduled_tone.h
 };
 
 // Length of one beat (a sixteenth note) in ms, rounded like BPM() in melody.h
@@ -1964,12 +1964,12 @@ function beatSeconds(m) {
 }
 
 // The buzzer while a melody plays: one square wave for as long as it sounds,
-// which changes its pitch the way Timer1 does when the firmware writes its
-// double-buffered TOP: the new pitch starts when the period that is playing
-// ends. A chord is an arpeggio: every view.arpMs ms the buzzer moves on to the
-// next tone, from the highest down, starting over with each new note. A switch
-// is skipped while the previous one has not started yet, so that a tone with a
-// period longer than that still plays whole periods.
+// which changes its pitch the way the firmware has Timer1 do it (see
+// set_tone_top_and_duty() in toneAC.h): the new pitch starts when the period
+// that is playing ends. A chord is an arpeggio: every view.arpMs ms the buzzer
+// moves on to the next tone, from the highest down, starting over with each
+// new note. A switch is skipped while the previous one has not started yet, so
+// that a tone with a period longer than that still plays whole periods.
 const FADE = 0.003; // s, against clicks where the sound starts and stops
 
 function newBuzzer() {

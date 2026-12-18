@@ -23,7 +23,7 @@ uint16_t tone_count = 0;
 // doesn't move on to the next note
 bool a_tone_is_scheduled = false;
 bool tone_is_scheduled(void) { return a_tone_is_scheduled; }
-void schedule_tone(uint16_t, uint16_t frequency, uint8_t)
+void schedule_tone(uint16_t, uint16_t frequency, uint16_t, uint8_t)
 {
     a_tone_is_scheduled = true;
     if (frequency != NotePause)

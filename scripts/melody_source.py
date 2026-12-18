@@ -19,10 +19,9 @@ enum Tone in melody.h, and a length in sixteenth notes (NotePause for a rest):
 
 Notes that play together, a chord, are one entry with a list of tones, from
 the highest down: [["NoteE6", "NoteC6"], 4]. The buzzer plays one tone at a
-time, so the firmware is to play a chord as an arpeggio, switching between its
-tones every 20 ms or so (much faster, each tone lasts only a few periods, and
-the chord sounds like another, lower note). Until it does, it plays the highest
-tone (the melody editor already plays the arpeggio).
+time, so the firmware plays a chord as an arpeggio, switching between its tones
+every 20 ms (much faster, each tone lasts only a few periods, and the chord
+sounds like another, lower note). The melody editor plays it the same way.
 
 melodies/__order__.json lists the names of the melodies and of the sound cues,
 in the order of the enums. The device saves the chosen melody by its position,
@@ -62,7 +61,7 @@ PAUSE = "NotePause"
 MAX_STORED_BEATS = 4
 MAX_TONES = 64  # in one melody, with the pause
 # Tones in one chord: the buzzer switches between them, so each gets a share of
-# the time
+# the time. The firmware has room for two (Note::chord_pitch).
 MAX_CHORD_TONES = 2
 # Each StoredNote takes a byte of the 28 kB of flash, and the code needs most of
 # it. This many wouldn't fit. Building the firmware tells if fewer do.
@@ -225,11 +224,6 @@ def parse_tone(value, tones):
     return tuple(sorted(value, key=lambda t: (-tones[t], t)))
 
 
-def played(tone):
-    """The tone that the firmware plays: the highest of a chord, until it plays chords."""
-    return tone[0] if isinstance(tone, tuple) else tone
-
-
 def normalize(notes):
     """Drop empty entries and merge adjacent entries of the same tone (or chord).
 
@@ -247,12 +241,9 @@ def normalize(notes):
 
 
 def stored_notes(notes):
-    """The notes as the flash has them, with those over MAX_STORED_BEATS split into several.
-
-    A chord is stored as its highest tone, which is what the firmware plays.
-    """
+    """The notes as the flash has them, with those over MAX_STORED_BEATS split into several."""
     result = []
-    for tone, beats in normalize([(played(tone), beats) for tone, beats in notes]):
+    for tone, beats in normalize(notes):
         while beats > MAX_STORED_BEATS:
             result.append((tone, MAX_STORED_BEATS))
             beats -= MAX_STORED_BEATS
@@ -288,7 +279,9 @@ def check_melody(label, bpm, raw_notes, tones):
         errors.append(f"{label}: the notes take {len(stored)} bytes, more than fits in the flash ({MAX_STORED_NOTES} at most)")
     tone_count = len({tone for tone, _ in stored})
     if tone_count > MAX_TONES:
-        errors.append(f"{label}: uses {tone_count} different tones with the pause, and a melody can have {MAX_TONES}")
+        errors.append(
+            f"{label}: uses {tone_count} different tones and chords with the pause, and a melody can have {MAX_TONES}"
+        )
     return errors, notes
 
 
@@ -483,22 +476,39 @@ def generate_all(melodies):
         for name, _, notes in melodies[group.key]:
             stored = stored_notes(notes)
             tones = list(dict.fromkeys(tone for tone, _ in stored))
-            lines += ["", f"PROGMEM const Tone {name}_tones[] = {{"]
-            lines += [f"    {tone}," for tone in tones]
-            lines += ["};"]
-            if any(isinstance(tone, tuple) for tone, _ in notes):
-                lines += ["// Its chords play only their highest tone, until the firmware plays chords"]
-            lines += [f"PROGMEM const StoredNote {name}_notes[] = {{"]
-            lines += [f"    {{{tones.index(tone)}, {beats}}}, // {tone}" for tone, beats in stored]
+            lines.append("")
+            if has_chords(notes):
+                # Two at each position: a chord, or a tone and the pause
+                lines += ["// The highest tone and the other one of each chord", f"PROGMEM const Tone {name}_tones[] = {{"]
+                lines += [f"    {', '.join(chord_of(tone))}," for tone in tones]
+            else:
+                lines += [f"PROGMEM const Tone {name}_tones[] = {{"]
+                lines += [f"    {tone}," for tone in tones]
+            lines += ["};", f"PROGMEM const StoredNote {name}_notes[] = {{"]
+            lines += [f"    {{{tones.index(tone)}, {beats}}}, // {' + '.join(tones_of(tone))}" for tone, beats in stored]
             lines += ["};"]
     for group in GROUPS:
         lines += ["", f"// In the order of {group.enum}", f"PROGMEM const Melody {group.table}[] = {{"]
         lines += [
-            f"    {{{name}_notes, {name}_tones, {len(stored_notes(notes))}, BPM({bpm})}},"
+            f"    {{{name}_notes, {name}_tones, {len(stored_notes(notes))}, BPM({bpm}), {str(has_chords(notes)).lower()}}},"
             for name, bpm, notes in melodies[group.key]
         ]
         lines.append("};")
     return "\n".join(lines) + "\n"
+
+
+def has_chords(notes):
+    return any(isinstance(tone, tuple) for tone, _ in notes)
+
+
+def tones_of(tone):
+    """The tone names of a note: one, or those of a chord."""
+    return tone if isinstance(tone, tuple) else (tone,)
+
+
+def chord_of(tone):
+    """The tones at a position of a melody with chords: a chord, or the tone and the pause."""
+    return tone if isinstance(tone, tuple) else (tone, PAUSE)
 
 
 @dataclass

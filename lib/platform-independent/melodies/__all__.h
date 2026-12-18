@@ -438,18 +438,18 @@ PROGMEM const StoredNote timer_canceled_notes[] = {
 
 // In the order of MelodyType
 PROGMEM const Melody melodies[] = {
-    {beep_notes, beep_tones, 4, BPM(188)},
-    {ten_beeps_notes, ten_beeps_tones, 40, BPM(188)},
-    {volume_setting_notes, volume_setting_tones, 1, BPM(188)},
-    {saw_notes, saw_tones, 14, BPM(188)},
-    {fur_elise_notes, fur_elise_tones, 48, BPM(230)},
-    {super_mario_notes, super_mario_tones, 118, BPM(188)},
-    {last_christmas_notes, last_christmas_tones, 79, BPM(220)},
+    {beep_notes, beep_tones, 4, BPM(188), false},
+    {ten_beeps_notes, ten_beeps_tones, 40, BPM(188), false},
+    {volume_setting_notes, volume_setting_tones, 1, BPM(188), false},
+    {saw_notes, saw_tones, 14, BPM(188), false},
+    {fur_elise_notes, fur_elise_tones, 48, BPM(230), false},
+    {super_mario_notes, super_mario_tones, 118, BPM(188), false},
+    {last_christmas_notes, last_christmas_tones, 79, BPM(220), false},
 };
 
 // In the order of OtherSound
 PROGMEM const Melody sounds[] = {
-    {timer_started_notes, timer_started_tones, 2, BPM(188)},
-    {timer_stopped_notes, timer_stopped_tones, 3, BPM(188)},
-    {timer_canceled_notes, timer_canceled_tones, 3, BPM(188)},
+    {timer_started_notes, timer_started_tones, 2, BPM(188), false},
+    {timer_stopped_notes, timer_stopped_tones, 3, BPM(188), false},
+    {timer_canceled_notes, timer_canceled_tones, 3, BPM(188), false},
 };

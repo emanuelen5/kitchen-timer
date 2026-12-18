@@ -79,17 +79,20 @@ enum Tone
     NoteC9 = 8372,
 };
 
+// A note, or a chord of two notes that play together. The buzzer plays one tone
+// at a time, so it plays a chord as an arpeggio, switching between the two.
 struct Note
 {
-    enum Tone pitch;
-    uint8_t beats; // Length in sixteenth notes
+    enum Tone pitch;       // The only tone, or the highest of a chord
+    enum Tone chord_pitch; // The other tone of a chord. NotePause for no chord
+    uint8_t beats;         // Length in sixteenth notes
 };
 
 // A note as the flash has it, in a byte. Longer notes are stored as several in
 // a row, which sound like one.
 struct StoredNote
 {
-    uint8_t packed; // A position in Melody::tones in the upper 6 bits, beats - 1 in the lower 2
+    uint8_t packed; // A position in Melody::tones (see has_chords) in the upper 6 bits, beats - 1 in the lower 2
 
     // With 1 to 4 beats
     constexpr StoredNote(uint8_t tone_position, uint8_t beats) : packed(tone_position << 2 | (beats - 1)) {}
@@ -104,9 +107,10 @@ static_assert(sizeof(StoredNote) == 1, "Long melodies need small notes to fit in
 struct Melody
 {
     const StoredNote *notes;
-    const Tone *tones;   // The ones that the notes use, at most 64
+    const Tone *tones;   // The ones that the notes use, at most 64 positions
     uint16_t note_count; // Of StoredNotes
     uint16_t beat_ms;    // Length of one Note::beats, from BPM()
+    bool has_chords;     // Then tones has two at each position: Note::pitch and Note::chord_pitch
 };
 
 // A set of melodies: bit n is MelodyType n

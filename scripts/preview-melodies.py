@@ -11,11 +11,16 @@ from pydub.playback import play
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
+def highest(tone):
+    """The tone name, or the highest of a chord (a tuple of names from high to low)."""
+    return tone[0] if isinstance(tone, tuple) else tone
+
+
 def load_melodies():
     """The melodies of the project: {name: ([(frequency, beats)], bpm)}.
 
-    A chord plays its highest tone, like the firmware does for now. The melody
-    editor plays chords as the arpeggio that the firmware is to play.
+    A chord plays only its highest tone here. The melody editor plays chords
+    the way the firmware does, as an arpeggio.
     """
     try:
         source = melody_source.load(PROJECT_ROOT)
@@ -23,7 +28,7 @@ def load_melodies():
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(1)
     return {
-        name: ([(source.tones[melody_source.played(tone)], beats) for tone, beats in melody.notes], melody.bpm)
+        name: ([(source.tones[highest(tone)], beats) for tone, beats in melody.notes], melody.bpm)
         for name, melody in source.by_name.items()
     }
 

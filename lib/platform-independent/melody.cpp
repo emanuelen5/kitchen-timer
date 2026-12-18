@@ -18,8 +18,10 @@ const Note read_note(const Melody &melody, uint16_t index)
 {
     const uint8_t packed = pgm_read_byte_near(&melody.notes[index].packed);
     const uint8_t tone_position = packed >> 2;
+    const Tone *tones = melody.has_chords ? &melody.tones[2 * tone_position] : &melody.tones[tone_position];
     Note note = {
-        (Tone)pgm_read_word_near(&melody.tones[tone_position]),
+        (Tone)pgm_read_word_near(tones),
+        melody.has_chords ? (Tone)pgm_read_word_near(tones + 1) : NotePause,
         (uint8_t)((packed & 0b11) + 1),
     };
     return note;
@@ -32,6 +34,7 @@ static Melody read_melody(const Melody *table, uint8_t index)
         (const Tone *)pgm_read_word_near(&table[index].tones),
         pgm_read_word_near(&table[index].note_count),
         pgm_read_word_near(&table[index].beat_ms),
+        (bool)pgm_read_byte_near(&table[index].has_chords),
     };
     return melody;
 }
