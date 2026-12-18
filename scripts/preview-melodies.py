@@ -12,14 +12,18 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
 def load_melodies():
-    """The melodies of the project: {name: ([(frequency, beats)], bpm)}."""
+    """The melodies of the project: {name: ([(frequency, beats)], bpm)}.
+
+    A chord plays its highest tone, like the firmware does for now. The melody
+    editor plays chords as the arpeggio that the firmware is to play.
+    """
     try:
         source = melody_source.load(PROJECT_ROOT)
     except melody_source.MelodySourceError as e:
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(1)
     return {
-        name: ([(source.tones[tone], beats) for tone, beats in melody.notes], melody.bpm)
+        name: ([(source.tones[melody_source.played(tone)], beats) for tone, beats in melody.notes], melody.bpm)
         for name, melody in source.by_name.items()
     }
 

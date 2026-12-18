@@ -17,6 +17,13 @@ enum Tone in melody.h, and a length in sixteenth notes (NotePause for a rest):
       ]
     }
 
+Notes that play together, a chord, are one entry with a list of tones, from
+the highest down: [["NoteE6", "NoteC6"], 4]. The buzzer plays one tone at a
+time, so the firmware is to play a chord as an arpeggio, switching between its
+tones every 20 ms or so (much faster, each tone lasts only a few periods, and
+the chord sounds like another, lower note). Until it does, it plays the highest
+tone (the melody editor already plays the arpeggio).
+
 melodies/__order__.json lists the names of the melodies and of the sound cues,
 in the order of the enums. The device saves the chosen melody by its position,
 so the order matters. A melody file that is not listed is added at the end of
@@ -54,6 +61,9 @@ PAUSE = "NotePause"
 # A StoredNote has 2 bits for its beats, and 6 for its tone
 MAX_STORED_BEATS = 4
 MAX_TONES = 64  # in one melody, with the pause
+# Tones in one chord: the buzzer switches between them, so each gets a share of
+# the time
+MAX_CHORD_TONES = 2
 # Each StoredNote takes a byte of the 28 kB of flash, and the code needs most of
 # it. This many wouldn't fit. Building the firmware tells if fewer do.
 MAX_STORED_NOTES = 8000
@@ -200,8 +210,28 @@ def show(value):
     return json.dumps(value, default=repr)
 
 
+def parse_tone(value, tones):
+    """The tone of a note: a tone name, or a chord as a tuple of names from high to low.
+
+    None if `value` is neither. A chord is a list of 2 to MAX_CHORD_TONES
+    different tones, in any order.
+    """
+    if isinstance(value, str):
+        return value if value in tones else None
+    if not isinstance(value, (list, tuple)) or not 2 <= len(value) <= MAX_CHORD_TONES:
+        return None
+    if not all(isinstance(t, str) and t in tones and t != PAUSE for t in value) or len(set(value)) != len(value):
+        return None
+    return tuple(sorted(value, key=lambda t: (-tones[t], t)))
+
+
+def played(tone):
+    """The tone that the firmware plays: the highest of a chord, until it plays chords."""
+    return tone[0] if isinstance(tone, tuple) else tone
+
+
 def normalize(notes):
-    """Drop empty entries and merge adjacent entries of the same tone.
+    """Drop empty entries and merge adjacent entries of the same tone (or chord).
 
     Two touching notes of the same tone sound like one long note on the buzzer.
     """
@@ -217,9 +247,12 @@ def normalize(notes):
 
 
 def stored_notes(notes):
-    """The notes as the flash has them, with those over MAX_STORED_BEATS split into several."""
+    """The notes as the flash has them, with those over MAX_STORED_BEATS split into several.
+
+    A chord is stored as its highest tone, which is what the firmware plays.
+    """
     result = []
-    for tone, beats in normalize(notes):
+    for tone, beats in normalize([(played(tone), beats) for tone, beats in notes]):
         while beats > MAX_STORED_BEATS:
             result.append((tone, MAX_STORED_BEATS))
             beats -= MAX_STORED_BEATS
@@ -238,18 +271,16 @@ def check_melody(label, bpm, raw_notes, tones):
         errors.append(f"{label}: missing its notes")
         raw_notes = []
     for entry in raw_notes:
-        ok = (
-            isinstance(entry, (list, tuple))
-            and len(entry) == 2
-            and entry[0] in tones
-            and isinstance(entry[1], int)
-            and not isinstance(entry[1], bool)
-            and entry[1] >= 0
-        )
+        tone = parse_tone(entry[0], tones) if isinstance(entry, (list, tuple)) and len(entry) == 2 else None
+        ok = tone is not None and isinstance(entry[1], int) and not isinstance(entry[1], bool) and entry[1] >= 0
         if not ok:
-            errors.append(f"{label}: invalid note {show(entry)}, expected [tone, beats]")
+            chord = "2" if MAX_CHORD_TONES == 2 else f"2 to {MAX_CHORD_TONES}"
+            errors.append(
+                f"{label}: invalid note {show(entry)}, expected [tone, beats], where tone can also be"
+                f" a list of {chord} different tones (a chord)"
+            )
             continue
-        notes.append((entry[0], entry[1]))
+        notes.append((tone, entry[1]))
     stored = stored_notes(notes)
     if not stored:
         errors.append(f"{label}: a melody needs a length (at least one note or pause)")
@@ -358,6 +389,11 @@ def find_references(source):
     return references
 
 
+def entries_json(notes):
+    """The notes as the melody file has them: [tone, beats], with a list of tones for a chord."""
+    return [[list(tone) if isinstance(tone, tuple) else tone, beats] for tone, beats in notes]
+
+
 def to_json(source):
     """The model that the editor works on."""
     groups = []
@@ -368,7 +404,7 @@ def to_json(source):
                 "label": group.label,
                 "enum": group.enum,
                 "melodies": [
-                    {"enum": m.name, "bpm": m.bpm, "file": m.path.as_posix(), "notes": [list(n) for n in m.notes]}
+                    {"enum": m.name, "bpm": m.bpm, "file": m.path.as_posix(), "notes": entries_json(m.notes)}
                     for m in source.melodies[group.key]
                 ],
             }
@@ -381,6 +417,7 @@ def to_json(source):
         "defaultBpm": DEFAULT_BPM,
         "maxStoredBeats": MAX_STORED_BEATS,
         "maxStoredNotes": MAX_STORED_NOTES,
+        "maxChordTones": MAX_CHORD_TONES,
         "pause": PAUSE,
         "tones": [{"name": n, "freq": f} for f, n in tones],
         "folder": FOLDER.as_posix(),
@@ -393,7 +430,7 @@ def unchanged_model(source):
     """The model for the melodies as they are on disk."""
     return {
         group.key: [
-            {"enum": m.name, "source": m.name, "bpm": m.bpm, "notes": [list(n) for n in m.notes]}
+            {"enum": m.name, "source": m.name, "bpm": m.bpm, "notes": entries_json(m.notes)}
             for m in source.melodies[group.key]
         ]
         for group in GROUPS
@@ -448,7 +485,10 @@ def generate_all(melodies):
             tones = list(dict.fromkeys(tone for tone, _ in stored))
             lines += ["", f"PROGMEM const Tone {name}_tones[] = {{"]
             lines += [f"    {tone}," for tone in tones]
-            lines += ["};", f"PROGMEM const StoredNote {name}_notes[] = {{"]
+            lines += ["};"]
+            if any(isinstance(tone, tuple) for tone, _ in notes):
+                lines += ["// Its chords play only their highest tone, until the firmware plays chords"]
+            lines += [f"PROGMEM const StoredNote {name}_notes[] = {{"]
             lines += [f"    {{{tones.index(tone)}, {beats}}}, // {tone}" for tone, beats in stored]
             lines += ["};"]
     for group in GROUPS:

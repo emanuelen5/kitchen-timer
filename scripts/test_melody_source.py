@@ -465,6 +465,74 @@ class TestValidation:
             ms.apply(source, model)
 
 
+class TestChords:
+    def test_reads_a_chord_from_high_to_low(self, root):
+        """Also when the file lists it from low to high, which counts as no change."""
+        file = root / path("tune.json")
+        file.write_text(file.read_text().replace('["NoteD4", 2]', '[["NoteC4", "NoteE4"], 2]'))
+        source = ms.load(root)
+        assert ("NoteE4", "NoteC4") == source.by_name["tune"].notes[2][0]
+        assert ["NoteE4", "NoteC4"] == melody(model_of(source), "tune")["notes"][2][0]
+        # Only the code changes, which was made before the chord was there
+        assert [ms.ALL_PATH] == list(ms.apply(source, model_of(source)))
+
+    def test_file_has_a_chord_as_a_list_on_one_line(self):
+        text = ms.generate_file(90, [(("NoteE4", "NoteC4"), 3), ("NoteE4", 1)])
+        assert '    [["NoteE4", "NoteC4"], 3],\n    ["NoteE4", 1]\n' in text
+        assert [[["NoteE4", "NoteC4"], 3], ["NoteE4", 1]] == json.loads(text)["notes"]
+
+    def test_the_code_plays_the_highest_tone_of_a_chord(self):
+        notes = [(("NoteE4", "NoteC4"), 2), ("NoteE4", 1), (("NoteD4", "NoteC4"), 1)]
+        text = ms.generate_all({"melodies": [("tune", 100, notes)], "sounds": []})
+        assert "PROGMEM const Tone tune_tones[] = {\n    NoteE4,\n    NoteD4,\n};" in text
+        assert (
+            "// Its chords play only their highest tone, until the firmware plays chords\n"
+            "PROGMEM const StoredNote tune_notes[] = {\n    {0, 3}, // NoteE4\n    {1, 1}, // NoteD4\n};"
+        ) in text
+
+    def test_no_chord_no_comment(self):
+        text = ms.generate_all({"melodies": [("tune", 100, [("NoteE4", 2)])], "sounds": []})
+        assert "chords" not in text
+
+    def test_a_changed_chord_rewrites_the_file(self, root):
+        source = ms.load(root)
+        model = model_of(source)
+        melody(model, "tune")["notes"] = [[["NoteC4", "NoteE4"], 2], [ms.PAUSE, 2]]
+        changes = ms.apply(source, model)
+        assert [[["NoteE4", "NoteC4"], 2], [ms.PAUSE, 2]] == json.loads(changes[path("tune.json")])["notes"]
+
+    def test_touching_chords_of_the_same_tones_are_merged(self, root):
+        source = ms.load(root)
+        model = model_of(source)
+        melody(model, "tune")["notes"] = [[["NoteC4", "NoteE4"], 2], [["NoteE4", "NoteC4"], 1]]
+        changes = ms.apply(source, model)
+        assert [[["NoteE4", "NoteC4"], 3]] == json.loads(changes[path("tune.json")])["notes"]
+
+    @pytest.mark.parametrize(
+        "tone",
+        [
+            ["NoteC4"],
+            ["NoteC4", "NoteD4", "NoteE4"],
+            ["NoteC4", "NoteC4"],
+            ["NoteC4", ms.PAUSE],
+            ["NoteC4", "NoteX"],
+            ["NoteC4", 1],
+            [["NoteC4"], "NoteD4"],
+            {"NoteC4": 1},
+        ],
+    )
+    def test_rejects(self, root, tone):
+        source = ms.load(root)
+        model = model_of(source)
+        melody(model, "tune")["notes"] = [[tone, 2]]
+        with pytest.raises(ms.ValidationError) as error:
+            ms.apply(source, model)
+        assert any("a list of 2 different tones (a chord)" in e for e in error.value.errors), error.value.errors
+
+    def test_the_editor_learns_how_many_tones_a_chord_can_have(self, root):
+        assert ms.MAX_CHORD_TONES == ms.to_json(ms.load(root))["maxChordTones"]
+
+
 DUMP = textwrap.dedent("""\
     #include <cstdio>
     #include "melody.h"

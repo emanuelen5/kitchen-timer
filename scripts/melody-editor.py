@@ -101,11 +101,12 @@ class Handler(BaseHTTPRequestHandler):
             response.update(ok=False, errors=e.errors, diff="")
         selected = request.get("selected")
         if isinstance(selected, dict) and isinstance(selected.get("notes"), list):
-            notes = [
-                (n[0], n[1])
-                for n in selected["notes"]
-                if isinstance(n, list) and len(n) == 2 and n[0] in source.tones and isinstance(n[1], int)
-            ]
+            notes = []
+            for n in selected["notes"]:
+                if isinstance(n, list) and len(n) == 2 and isinstance(n[1], int):
+                    tone = melody_source.parse_tone(n[0], source.tones)
+                    if tone is not None:
+                        notes.append((tone, n[1]))
             bpm = selected.get("bpm")
             bpm = bpm if isinstance(bpm, int) else melody_source.DEFAULT_BPM
             response["code"] = melody_source.generate_file(bpm, notes)
