@@ -32,7 +32,8 @@ Two files are made from them: melodies/__enums__.h has the MelodyType and
 OtherSound enums (included by melody.h), and melodies/__all__.h has the notes
 of every melody and the tables that melody.cpp reads. They are committed, so
 that building the firmware needs no Python; a test checks that they are up to
-date.
+date. In the application, the notes have a space of their own at the end of the
+flash, set in platformio.ini, and the build fails if they don't fit in it.
 
 Applying an edited set of melodies writes only the files that changed: a
 melody whose notes and tempo are the same as on disk keeps its file as it was
@@ -140,6 +141,9 @@ OTHER_NAMES = {
     "melody_set_of",
     "pick_melody",
     "PROGMEM",
+    "MELODY_DATA",
+    "MELODIES_START",
+    "MELODIES_END",
     "pgm_read_word_near",
     "pgm_read_byte_near",
 }
@@ -471,6 +475,15 @@ def generate_all(melodies):
         "#elif !defined(PROGMEM)",
         "#define PROGMEM",
         "#endif",
+        "",
+        "// The notes have a space of their own in the flash, from MELODIES_START up",
+        "// to MELODIES_END (see platformio.ini), so that changing a melody doesn't",
+        "// move the code. Without one, they are with the other PROGMEM data.",
+        "#ifdef MELODIES_START",
+        '#define MELODY_DATA __attribute__((section(".melodies")))',
+        "#else",
+        "#define MELODY_DATA PROGMEM",
+        "#endif",
     ]
     for group in GROUPS:
         for name, _, notes in melodies[group.key]:
@@ -479,12 +492,12 @@ def generate_all(melodies):
             lines.append("")
             if has_chords(notes):
                 # Two at each position: a chord, or a tone and the pause
-                lines += ["// The highest tone and the other one of each chord", f"PROGMEM const Tone {name}_tones[] = {{"]
+                lines += ["// The highest tone and the other one of each chord", f"MELODY_DATA const Tone {name}_tones[] = {{"]
                 lines += [f"    {', '.join(chord_of(tone))}," for tone in tones]
             else:
-                lines += [f"PROGMEM const Tone {name}_tones[] = {{"]
+                lines += [f"MELODY_DATA const Tone {name}_tones[] = {{"]
                 lines += [f"    {tone}," for tone in tones]
-            lines += ["};", f"PROGMEM const StoredNote {name}_notes[] = {{"]
+            lines += ["};", f"MELODY_DATA const StoredNote {name}_notes[] = {{"]
             lines += [f"    {{{tones.index(tone)}, {beats}}}, // {' + '.join(tones_of(tone))}" for tone, beats in stored]
             lines += ["};"]
     for group in GROUPS:
@@ -494,6 +507,17 @@ def generate_all(melodies):
             for name, bpm, notes in melodies[group.key]
         ]
         lines.append("};")
+    lines += ["", "#ifdef MELODIES_START", "static_assert(MELODIES_START"]
+    lines += [
+        f"                  + sizeof({name}_tones) + sizeof({name}_notes)"
+        for group in GROUPS
+        for name, _, _ in melodies[group.key]
+    ]
+    lines += [
+        "              <= MELODIES_END,",
+        '              "The melodies don\'t fit in their space: give them more in platformio.ini");',
+        "#endif",
+    ]
     return "\n".join(lines) + "\n"
 
 

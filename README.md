@@ -132,6 +132,9 @@ python3 ./scripts/melody-editor.py
 
 It only needs Python to run.
 
+The notes of the melodies have the end of the flash to themselves, from `custom_melodies_start` in `platformio.ini`, so that changing a melody doesn't move the code.
+If they outgrow it, or the code grows into it, the build fails: then move `custom_melodies_start`.
+
 ## Background
 
 Our kitchen timer is an iteration of [mkdxdx](https://hackaday.io/mkdxdx) project "REST: Kitchen timerREST: Kitchen timer". We wanted to keep the "dial" (rotate-to-set) concept and the 16x16 led matrix but do it with an ATmega328p and a custom PCB.

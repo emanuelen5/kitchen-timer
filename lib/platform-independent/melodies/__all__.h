@@ -10,22 +10,31 @@
 #define PROGMEM
 #endif
 
-PROGMEM const Tone beep_tones[] = {
+// The notes have a space of their own in the flash, from MELODIES_START up
+// to MELODIES_END (see platformio.ini), so that changing a melody doesn't
+// move the code. Without one, they are with the other PROGMEM data.
+#ifdef MELODIES_START
+#define MELODY_DATA __attribute__((section(".melodies")))
+#else
+#define MELODY_DATA PROGMEM
+#endif
+
+MELODY_DATA const Tone beep_tones[] = {
     NoteC8,
     NotePause,
 };
-PROGMEM const StoredNote beep_notes[] = {
+MELODY_DATA const StoredNote beep_notes[] = {
     {0, 4}, // NoteC8
     {0, 4}, // NoteC8
     {1, 4}, // NotePause
     {1, 4}, // NotePause
 };
 
-PROGMEM const Tone ten_beeps_tones[] = {
+MELODY_DATA const Tone ten_beeps_tones[] = {
     NoteC8,
     NotePause,
 };
-PROGMEM const StoredNote ten_beeps_notes[] = {
+MELODY_DATA const StoredNote ten_beeps_notes[] = {
     {0, 4}, // NoteC8
     {0, 4}, // NoteC8
     {1, 4}, // NotePause
@@ -68,14 +77,14 @@ PROGMEM const StoredNote ten_beeps_notes[] = {
     {1, 4}, // NotePause
 };
 
-PROGMEM const Tone volume_setting_tones[] = {
+MELODY_DATA const Tone volume_setting_tones[] = {
     NoteA6,
 };
-PROGMEM const StoredNote volume_setting_notes[] = {
+MELODY_DATA const StoredNote volume_setting_notes[] = {
     {0, 1}, // NoteA6
 };
 
-PROGMEM const Tone saw_tones[] = {
+MELODY_DATA const Tone saw_tones[] = {
     NoteC7,
     NoteD7,
     NoteE7,
@@ -85,7 +94,7 @@ PROGMEM const Tone saw_tones[] = {
     NoteB7,
     NoteC8,
 };
-PROGMEM const StoredNote saw_notes[] = {
+MELODY_DATA const StoredNote saw_notes[] = {
     {0, 1}, // NoteC7
     {1, 1}, // NoteD7
     {2, 1}, // NoteE7
@@ -102,7 +111,7 @@ PROGMEM const StoredNote saw_notes[] = {
     {1, 1}, // NoteD7
 };
 
-PROGMEM const Tone fur_elise_tones[] = {
+MELODY_DATA const Tone fur_elise_tones[] = {
     NoteE6,
     NoteDS6,
     NoteB5,
@@ -115,7 +124,7 @@ PROGMEM const Tone fur_elise_tones[] = {
     NoteGS6,
     NoteC7,
 };
-PROGMEM const StoredNote fur_elise_notes[] = {
+MELODY_DATA const StoredNote fur_elise_notes[] = {
     {0, 4}, // NoteE6
     {1, 4}, // NoteDS6
     {0, 4}, // NoteE6
@@ -166,7 +175,7 @@ PROGMEM const StoredNote fur_elise_notes[] = {
     {1, 4}, // NoteDS6
 };
 
-PROGMEM const Tone super_mario_tones[] = {
+MELODY_DATA const Tone super_mario_tones[] = {
     NoteE6,
     NotePause,
     NoteC6,
@@ -192,7 +201,7 @@ PROGMEM const Tone super_mario_tones[] = {
     NoteD5,
     NoteAS4,
 };
-PROGMEM const StoredNote super_mario_notes[] = {
+MELODY_DATA const StoredNote super_mario_notes[] = {
     {0, 1}, // NoteE6
     {1, 1}, // NotePause
     {0, 1}, // NoteE6
@@ -313,7 +322,7 @@ PROGMEM const StoredNote super_mario_notes[] = {
     {12, 4}, // NoteC4
 };
 
-PROGMEM const Tone last_christmas_tones[] = {
+MELODY_DATA const Tone last_christmas_tones[] = {
     NoteE6,
     NotePause,
     NoteD6,
@@ -324,7 +333,7 @@ PROGMEM const Tone last_christmas_tones[] = {
     NoteB5,
     NoteG6,
 };
-PROGMEM const StoredNote last_christmas_notes[] = {
+MELODY_DATA const StoredNote last_christmas_notes[] = {
     {0, 4}, // NoteE6
     {0, 4}, // NoteE6
     {0, 2}, // NoteE6
@@ -406,31 +415,31 @@ PROGMEM const StoredNote last_christmas_notes[] = {
     {1, 4}, // NotePause
 };
 
-PROGMEM const Tone timer_started_tones[] = {
+MELODY_DATA const Tone timer_started_tones[] = {
     NoteC7,
     NoteC8,
 };
-PROGMEM const StoredNote timer_started_notes[] = {
+MELODY_DATA const StoredNote timer_started_notes[] = {
     {0, 1}, // NoteC7
     {1, 2}, // NoteC8
 };
 
-PROGMEM const Tone timer_stopped_tones[] = {
+MELODY_DATA const Tone timer_stopped_tones[] = {
     NoteC8,
     NotePause,
     NoteC7,
 };
-PROGMEM const StoredNote timer_stopped_notes[] = {
+MELODY_DATA const StoredNote timer_stopped_notes[] = {
     {0, 2}, // NoteC8
     {1, 2}, // NotePause
     {2, 2}, // NoteC7
 };
 
-PROGMEM const Tone timer_canceled_tones[] = {
+MELODY_DATA const Tone timer_canceled_tones[] = {
     NoteC8,
     NotePause,
 };
-PROGMEM const StoredNote timer_canceled_notes[] = {
+MELODY_DATA const StoredNote timer_canceled_notes[] = {
     {0, 1}, // NoteC8
     {1, 1}, // NotePause
     {0, 1}, // NoteC8
@@ -453,3 +462,19 @@ PROGMEM const Melody sounds[] = {
     {timer_stopped_notes, timer_stopped_tones, 3, BPM(188), false},
     {timer_canceled_notes, timer_canceled_tones, 3, BPM(188), false},
 };
+
+#ifdef MELODIES_START
+static_assert(MELODIES_START
+                  + sizeof(beep_tones) + sizeof(beep_notes)
+                  + sizeof(ten_beeps_tones) + sizeof(ten_beeps_notes)
+                  + sizeof(volume_setting_tones) + sizeof(volume_setting_notes)
+                  + sizeof(saw_tones) + sizeof(saw_notes)
+                  + sizeof(fur_elise_tones) + sizeof(fur_elise_notes)
+                  + sizeof(super_mario_tones) + sizeof(super_mario_notes)
+                  + sizeof(last_christmas_tones) + sizeof(last_christmas_notes)
+                  + sizeof(timer_started_tones) + sizeof(timer_started_notes)
+                  + sizeof(timer_stopped_tones) + sizeof(timer_stopped_notes)
+                  + sizeof(timer_canceled_tones) + sizeof(timer_canceled_notes)
+              <= MELODIES_END,
+              "The melodies don't fit in their space: give them more in platformio.ini");
+#endif

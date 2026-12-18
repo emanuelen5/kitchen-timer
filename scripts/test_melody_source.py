@@ -221,9 +221,9 @@ class TestGenerate:
 
     def test_all(self):
         text = ms.generate_all({"melodies": [("beep", 100, [("NoteC8", 6), (ms.PAUSE, 4)])], "sounds": [("started", 120, [("NoteC4", 1)])]})
-        assert "PROGMEM const Tone beep_tones[] = {\n    NoteC8,\n    NotePause,\n};" in text
+        assert "MELODY_DATA const Tone beep_tones[] = {\n    NoteC8,\n    NotePause,\n};" in text
         assert (
-            "PROGMEM const StoredNote beep_notes[] = {\n"
+            "MELODY_DATA const StoredNote beep_notes[] = {\n"
             "    {0, 4}, // NoteC8\n    {0, 2}, // NoteC8\n    {1, 4}, // NotePause\n};"
         ) in text
         assert "PROGMEM const Melody melodies[] = {\n    {beep_notes, beep_tones, 3, BPM(100), false},\n};" in text
@@ -400,6 +400,13 @@ class TestWrite:
         cpp = root / ms.CPP_PATH
         subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-fsyntax-only", str(cpp)], check=True)
 
+    @pytest.mark.skipif(not HAS_GXX, reason="g++ not available")
+    @pytest.mark.parametrize("space, fits", [(4096, True), (10, False)])
+    def test_generated_code_checks_that_the_notes_fit_in_their_space(self, root, space, fits):
+        cpp = root / ms.CPP_PATH
+        command = ["g++", "-std=c++17", "-fsyntax-only", "-DMELODIES_START=0", f"-DMELODIES_END={space}", str(cpp)]
+        assert (subprocess.run(command, capture_output=True).returncode == 0) == fits
+
 
 class TestValidation:
     @pytest.mark.parametrize(
@@ -486,11 +493,11 @@ class TestChords:
         notes = [(("NoteE4", "NoteC4"), 2), ("NoteE4", 1), (("NoteD4", "NoteC4"), 1), (("NoteE4", "NoteC4"), 1)]
         text = ms.generate_all({"melodies": [("tune", 100, notes)], "sounds": []})
         assert (
-            "PROGMEM const Tone tune_tones[] = {\n"
+            "MELODY_DATA const Tone tune_tones[] = {\n"
             "    NoteE4, NoteC4,\n    NoteE4, NotePause,\n    NoteD4, NoteC4,\n};"
         ) in text
         assert (
-            "PROGMEM const StoredNote tune_notes[] = {\n"
+            "MELODY_DATA const StoredNote tune_notes[] = {\n"
             "    {0, 2}, // NoteE4 + NoteC4\n    {1, 1}, // NoteE4\n"
             "    {2, 1}, // NoteD4 + NoteC4\n    {0, 1}, // NoteE4 + NoteC4\n};"
         ) in text
@@ -498,7 +505,7 @@ class TestChords:
 
     def test_one_tone_at_each_position_without_chords(self):
         text = ms.generate_all({"melodies": [("tune", 100, [("NoteE4", 2)])], "sounds": []})
-        assert "PROGMEM const Tone tune_tones[] = {\n    NoteE4,\n};" in text
+        assert "MELODY_DATA const Tone tune_tones[] = {\n    NoteE4,\n};" in text
         assert "    {tune_notes, tune_tones, 1, BPM(100), false},\n" in text
 
     def test_chords_count_against_the_tones_of_a_melody(self):
