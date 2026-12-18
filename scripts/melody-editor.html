@@ -30,6 +30,8 @@
   --note: #f5a524;
   --note-edge: #a8680a;
   --note-sel: #ffd27d;
+  --chord: #67b4ff;
+  --chord-sel: #a9d8ff;
   --note-ink: #2a1a02;
   --ghost: rgba(245, 165, 36, .28);
   --cursor: #6ea8fe;
@@ -322,11 +324,13 @@ dialog p { color: var(--muted); margin: 10px 0 0; }
       <label class="field" title="Volume of the preview">Vol
         <input type="range" id="volume" min="0" max="1" step="0.01" value="0.35">
       </label>
-      <label class="field" title="Arpeggio: how often the buzzer switches between the tones of a chord, in the preview. The firmware switches every 20 ms. Below about 10 ms each tone lasts only a few periods, and the chord sounds like another, lower note.">Arp
+      <label class="field" title="Single note previews only the highest pitch of a chord. Choose a rate to preview arpeggios. The firmware switches every 20 ms.">Arp
         <select id="arpMs">
-          <option>2</option><option>3</option><option>4</option><option>8</option><option>12</option>
-          <option>16</option><option selected>20</option><option>25</option><option>33</option>
-        </select> ms
+          <option value="0" selected>Single note</option>
+          <option value="2">2 ms</option><option value="3">3 ms</option><option value="4">4 ms</option>
+          <option value="8">8 ms</option><option value="12">12 ms</option><option value="16">16 ms</option>
+          <option value="20">20 ms</option><option value="25">25 ms</option><option value="33">33 ms</option>
+        </select>
       </label>
     </div>
 
@@ -401,7 +405,7 @@ dialog p { color: var(--muted); margin: 10px 0 0; }
     <tr><td><kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>5</kbd></td><td>Set the length of the selected notes and move the later notes along</td></tr>
     <tr><td>Note field</td><td>Any other length, for new notes and the selected ones</td></tr>
     <tr><td><kbd>C</kbd>, Chords</td><td>On: a note placed over notes of other tones plays together with them, up to <span class="max-chord">2</span> at a time. Beyond that, it replaces the one nearest in pitch. Off: it cuts them</td></tr>
-    <tr><td>Arp</td><td>How often the preview switches between the tones of a chord (an arpeggio). The firmware switches every 20 ms. Below about 10 ms each tone lasts only a few periods, and the chord sounds like another, lower note</td></tr>
+    <tr><td>Arp</td><td>Blue spans show where pitches overlap. Single note previews only the highest pitch there. Choose 20 ms to preview the firmware arpeggio</td></tr>
     <tr><td>Tempo</td><td>Quarter notes per minute for this melody. A quarter note is 4 beats</td></tr>
     <tr><td>Scale</td><td>Make every note and pause longer (× factor) or shorter (÷ factor, when every note and pause can be divided by it). To change only the speed, change the tempo</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></td><td>Undo, redo</td></tr>
@@ -459,7 +463,7 @@ const view = {
   volume: 0.35,
   loop: false,
   chords: false, // whether placed notes form chords with the notes they overlap
-  arpMs: 20, // how often the buzzer switches between the tones of a chord: ARPEGGIO_MS in scheduled_tone.h
+  arpMs: 0,
 };
 
 // Length of one beat (a sixteenth note) in ms, rounded like BPM() in melody.h
@@ -538,6 +542,34 @@ function sweep(notes, until) {
     out.push({ start, end: times[i + 1], notes: [...sounding] });
   }
   return out;
+}
+
+function chordSpansFor(notes, length) {
+  const spans = new Map();
+  for (const slice of sweep(notes, length)) {
+    if (slice.notes.length < 2 || slice.notes[0].tone === slice.notes.at(-1).tone) continue;
+    for (const note of slice.notes) {
+      if (!spans.has(note)) spans.set(note, []);
+      spans.get(note).push(slice);
+    }
+  }
+  return spans;
+}
+
+function noteIsEditable(note, chordSpans) {
+  return chordSpans.has(note) === view.chords;
+}
+
+function selectableNotes() {
+  if (!current) return [];
+  const chordSpans = chordSpansFor(current.notes, current.length);
+  return current.notes.filter((note) => noteIsEditable(note, chordSpans));
+}
+
+function pruneSelection() {
+  if (!selection.size) return;
+  const eligible = new Set(selectableNotes());
+  for (const note of selection) if (!eligible.has(note)) selection.delete(note);
 }
 
 // The notes as the melody file has them: [tone name, beats], pauses filling the
@@ -1140,6 +1172,7 @@ function localProblems() {
 // ---------------------------------------------------------------- rendering: panels
 
 function changed() {
+  pruneSelection();
   updateHash();
   renderSidebar();
   renderProps();
@@ -1325,7 +1358,7 @@ let playhead = null; // beat, while playing
 function readTheme() {
   const style = getComputedStyle(document.documentElement);
   const names = ['roll-bg', 'roll-black', 'grid-beat', 'grid-quarter', 'grid-bar', 'grid-octave', 'outside', 'note',
-    'note-edge', 'note-sel', 'note-ink', 'ghost', 'cursor', 'playhead', 'band', 'band-edge', 'key-white', 'key-black',
+    'note-edge', 'note-sel', 'note-ink', 'chord', 'chord-sel', 'ghost', 'cursor', 'playhead', 'band', 'band-edge', 'key-white', 'key-black',
     'key-line', 'key-ink', 'key-hot', 'ruler', 'ruler-ink', 'border', 'muted', 'accent'];
   theme = Object.fromEntries(names.map((n) => [n.replace(/-(\w)/g, (_, c) => c.toUpperCase()), style.getPropertyValue(`--${n}`).trim()]));
 }
@@ -1369,7 +1402,7 @@ function shown(n) {
   return n;
 }
 
-function hitNote(x, y) {
+function hitNote(x, y, includeDimmed = false) {
   if (!current || x < KEY_W || y < RULER_H) return null;
   const tone = yToTone(y);
   for (let i = current.notes.length - 1; i >= 0; i--) {
@@ -1377,7 +1410,11 @@ function hitNote(x, y) {
     if (n.tone !== tone) continue;
     const x0 = beatToX(n.start);
     const x1 = beatToX(n.start + n.len);
-    if (x >= x0 && x <= x1) return { note: n, edge: x >= x1 - Math.min(6, (x1 - x0) / 3) };
+    if (x >= x0 && x <= x1) {
+      const dimmed = !noteIsEditable(n, chordSpansFor(current.notes, current.length));
+      if (dimmed && !includeDimmed) return null;
+      return { note: n, dimmed, edge: x >= x1 - Math.min(6, (x1 - x0) / 3) };
+    }
   }
   return null;
 }
@@ -1452,7 +1489,7 @@ function draw() {
   ctx.clip();
 
   // Ghost of the note that a click would add
-  if (!drag && hover && hover.x >= KEY_W && hover.y >= RULER_H && !hitNote(hover.x, hover.y)) {
+  if (!drag && hover && hover.x >= KEY_W && hover.y >= RULER_H && !hitNote(hover.x, hover.y, true)) {
     const start = snapFloor(xToBeat(hover.x));
     const tone = yToTone(hover.y);
     ctx.fillStyle = theme.ghost;
@@ -1462,17 +1499,28 @@ function draw() {
 
   // Notes, the selected ones on top
   const order = [...current.notes.filter((n) => !selection.has(n)), ...current.notes.filter((n) => selection.has(n))];
-  for (const n of order) {
-    const s = shown(n);
+  const displayed = order.map(shown);
+  const chordSpans = chordSpansFor(displayed, current.length);
+  for (const [index, s] of displayed.entries()) {
     const x = beatToX(s.start);
     const w = s.len * view.pxPerBeat;
     if (x > W || x + w < KEY_W) continue;
     const y = toneToY(s.tone);
     if (y > H || y + ROW_H < RULER_H) continue;
-    const selected = selection.has(n);
+    ctx.globalAlpha = noteIsEditable(s, chordSpans) ? 1 : 0.35;
+    const selected = selection.has(order[index]);
     ctx.fillStyle = selected ? theme.noteSel : theme.note;
     roundRect(x + 0.5, y + 1.5, Math.max(2, w - 1), ROW_H - 3, 3);
     ctx.fill();
+    if (chordSpans.has(s)) {
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = selected ? theme.chordSel : theme.chord;
+      for (const {start, end} of chordSpans.get(s)) {
+        ctx.fillRect(beatToX(start), y, (end - start) * view.pxPerBeat, ROW_H);
+      }
+      ctx.restore();
+    }
     ctx.strokeStyle = selected ? theme.cursor : theme.noteEdge;
     ctx.stroke();
     if (w >= 26) {
@@ -1480,6 +1528,7 @@ function draw() {
       ctx.fillText(tones[s.tone].label, x + 4, y + ROW_H / 2 + 0.5, w - 6);
     }
   }
+  ctx.globalAlpha = 1;
 
   // Selection rectangle
   if (drag?.type === 'band') {
@@ -1681,7 +1730,8 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
 
-  const hit = hitNote(x, y);
+  const target = hitNote(x, y, true);
+  const hit = target?.dimmed ? null : target;
   if (e.button === 2) {
     if (hit) commit(() => deleteNotes([hit.note]));
     return;
@@ -1709,6 +1759,7 @@ canvas.addEventListener('pointerdown', (e) => {
   } else {
     drag = {
       type: 'pending', x0: x, y0: y, beat0: xToBeat(x), y0World: y + roll.scrollTop,
+      blocked: target?.dimmed,
       base: e.shiftKey ? new Set(selection) : new Set(),
     };
   }
@@ -1752,6 +1803,7 @@ function dragTo(x, y) {
     }
     case 'move': {
       const sel = selectedSorted();
+      if (!sel.length) break;
       const minStart = sel[0].start;
       const minTone = Math.min(...sel.map((n) => n.tone));
       const maxTone = Math.max(...sel.map((n) => n.tone));
@@ -1778,9 +1830,10 @@ function dragTo(x, y) {
       const tHigh = yToTone(Math.min(y0, y));
       const tLow = yToTone(Math.max(y0, y));
       selection = new Set(drag.base);
-      for (const n of current.notes) {
+      for (const n of selectableNotes()) {
         if (n.start < b1 && n.start + n.len > b0 && n.tone >= tLow && n.tone <= tHigh) selection.add(n);
       }
+      pruneSelection();
       break;
     }
   }
@@ -1840,6 +1893,7 @@ function endDrag(e, apply) {
   }
   switch (d.type) {
     case 'pending': {
+      if (d.blocked) break;
       const tone = yToTone(d.y0);
       const note = { start: snapFloor(d.beat0), len: view.drawLen, tone };
       commit(() => {
@@ -2039,7 +2093,7 @@ function buzzerSilence(p, time) {
 // The switches of the arpeggio that come before `time`
 function arpeggioUntil(p, time) {
   const a = p.arp;
-  if (!a) return;
+  if (!a || !view.arpMs) return;
   for (;;) {
     const at = a.start + a.step * view.arpMs / 1000;
     if (at >= time - 1e-9) return;
@@ -2062,7 +2116,7 @@ function startSlice(p, time, notes) {
   }
   const freqs = notes.map((n) => tones[n.tone].freq);
   buzzerTone(p, time, freqs[0]);
-  if (freqs.length > 1) p.arp = { freqs, index: 0, start: time, step: 1 };
+  if (view.arpMs && freqs.length > 1) p.arp = { freqs, index: 0, start: time, step: 1 };
 }
 
 function startPlay() {
@@ -2189,9 +2243,15 @@ const chordsTitle = $('chords').title;
 function setChords(on) {
   view.chords = on && maxChordTones() > 1;
   $('chords').setAttribute('aria-pressed', view.chords);
+  pruneSelection();
+  requestDraw();
 }
 $('chords').addEventListener('click', () => setChords(!view.chords));
-$('arpMs').addEventListener('change', (e) => { view.arpMs = Number(e.target.value); e.target.blur(); });
+$('arpMs').addEventListener('change', (e) => {
+  stopPlay();
+  view.arpMs = Number(e.target.value);
+  e.target.blur();
+});
 $('insertSpace').addEventListener('click', () => insertSpace(view.drawLen));
 $('removeSpace').addEventListener('click', () => removeSpace(view.drawLen));
 $('undo').addEventListener('click', undo);
@@ -2306,7 +2366,7 @@ document.addEventListener('keydown', (e) => {
   } else if (mod && key === 'y') {
     redo();
   } else if (mod && key === 'a') {
-    selection = new Set(current.notes);
+    selection = new Set(selectableNotes());
     requestDraw();
   } else if (mod && key === 'c') {
     copySelection();
