@@ -1897,7 +1897,7 @@ function endDrag(e, apply) {
       const tone = yToTone(d.y0);
       const note = { start: snapFloor(d.beat0), len: view.drawLen, tone };
       commit(() => {
-        selection = new Set([note]); // before place(), which may merge the note into another
+        selection.clear();
         place([note]);
       });
       beep(tone);
